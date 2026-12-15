@@ -1,0 +1,11 @@
+.env
+.state.json
+.state.json.tmp
+.state.json.*.tmp
+.state.json.corrupt
+.state.json.lock
+logs/*.log
+__pycache__/
+*.pyc
+.venv/
+.DS_Store

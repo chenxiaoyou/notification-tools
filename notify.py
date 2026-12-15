@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""notification-tools 命令入口。
+
+用法:
+    python3 notify.py byr [--dry-run]
+    python3 notify.py zcode [--dry-run] [--force]
+    python3 notify.py codex [--dry-run] [--force]
+    python3 notify.py remind [--dry-run] [--force]
+    python3 notify.py test [--dry-run]
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from notifier import codex as codex_task
+from notifier import reminder as reminder_task
+from notifier import selftest as selftest_task
+from notifier import zcode as zcode_task
+from notifier.config import ConfigError, load_env, require_webhook
+from notifier.feishu import FeishuError
+
+HELP = {
+    "byr": "推送北邮人论坛十大热门话题",
+    "zcode": "检查 @zcode_ai 是否有智谱鸡蛋可领",
+    "codex": "检查 @thsottiaux 和 @OpenAI 是否有 Codex 重置动态",
+    "remind": "发送 23:00 学习任务提醒",
+    "test": "发送一条飞书测试消息",
+}
+
+
+def _run_byr(dry_run: bool) -> int:
+    from notifier import byr_hot
+
+    original = sys.argv
+    sys.argv = ["byr_hot_feishu.py"] + (["--dry-run"] if dry_run else [])
+    try:
+        return byr_hot.main()
+    finally:
+        sys.argv = original
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="个人飞书通知工具：BYR 十大、智谱鸡蛋、Codex 重置、23:00 学习任务提醒"
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name, help_text in HELP.items():
+        child = sub.add_parser(name, help=help_text)
+        child.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="只预览，不发送，也不写状态",
+        )
+        if name in ("zcode", "codex", "remind"):
+            child.add_argument(
+                "--force",
+                action="store_true",
+                help="忽略去重，强制检查/重发",
+            )
+    return parser
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    load_env()
+    try:
+        if not args.dry_run:
+            require_webhook()
+        if args.command == "byr":
+            return _run_byr(args.dry_run)
+        if args.command == "zcode":
+            return zcode_task.run(dry_run=args.dry_run, force=args.force)
+        if args.command == "codex":
+            return codex_task.run(dry_run=args.dry_run, force=args.force)
+        if args.command == "remind":
+            return reminder_task.run(dry_run=args.dry_run, force=args.force)
+        if args.command == "test":
+            return selftest_task.run(dry_run=args.dry_run)
+        raise RuntimeError("未知命令：%s" % args.command)
+    except ConfigError as e:
+        print("配置错误：%s" % e, file=sys.stderr)
+        return 2
+    except (FeishuError, RuntimeError) as e:
+        print("错误：%s" % e, file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("已中断。", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())
