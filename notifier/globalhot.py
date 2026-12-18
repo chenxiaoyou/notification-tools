@@ -31,7 +31,7 @@ from .httpclient import detect_proxy, fetch_text
 
 STATE_KEY = "hotdaily"
 CARD_BYTES_LIMIT = 28000  # 飞书卡片限制约 30KB，预留余量；超限直接走文本回退
-CARD_LINE_WIDTH = 52  # 单行卡片可见宽度上限（ASCII=1，中文/全角=2）
+CARD_LINE_WIDTH = 80  # 飞书默认卡片（600px 宽）单行可见宽度上限（ASCII=1，中文/全角=2）
 
 # 平台/来源元数据：(来源名, 类型, 地区, 国家, URL, 备注)
 SOURCE_SPECS = [
@@ -50,6 +50,11 @@ SOURCE_SPECS = [
     ("Hacker News", "hackernews", "intl", "美国/全球", "https://hacker-news.firebaseio.com/v0/topstories.json", "官方 Firebase API，取 Top 20 帖子"),
     ("Product Hunt", "producthunt", "intl", "美国/全球", "https://www.producthunt.com/feed", "Atom Feed 推荐顺序，无投票数，仅作新观察不参与高热度排名"),
 ]
+
+# 分类轻微倾斜：在综合评分基础上放大，用于适度提高特定分类的入选机会。
+CATEGORY_SCORE_MULTIPLIER = {
+    "AI与科技": 1.05,
+}
 
 CATEGORY_IMPACT = {
     "国内时政": 0.90,
@@ -1264,6 +1269,7 @@ def score_clusters(clusters: List[Cluster], prev_snapshot: Optional[Sequence[dic
             impact += 0.05
         cluster.impact = min(1.0, impact)
         raw = 0.30 * cluster.rel + 0.25 * cluster.growth + 0.20 * cluster.cross + 0.15 * cluster.engage + 0.10 * cluster.impact
+        raw *= CATEGORY_SCORE_MULTIPLIER.get(cluster.category, 1.0)
         cluster.score = int(round(max(0.0, min(100.0, 100.0 * raw))))
 
         if first_run:
@@ -1783,9 +1789,18 @@ def _card_title(cluster: Cluster, limit_units: int = CARD_LINE_WIDTH) -> str:
 def build_card(now: datetime, cn_sel: List[Cluster], intl_sel: List[Cluster]) -> Tuple[Dict, str]:
     used_urls = set()
 
+    def line_tail(c: Cluster) -> str:
+        category = (c.category or "").strip()
+        return (" · " + md_escape(category)) if category else ""
+
+    def line_title(rank: int, c: Cluster, tail: str) -> str:
+        prefix = "%d. " % rank
+        return _card_title(c, CARD_LINE_WIDTH - _visual_width(prefix) - _visual_width(tail))
+
     def card_line(rank: int, c: Cluster) -> str:
         prefix = "%d. " % rank
-        title = _card_title(c, CARD_LINE_WIDTH - _visual_width(prefix))
+        tail = line_tail(c)
+        title = line_title(rank, c, tail)
         link = _pick_link(c.items, c.title)
         url = _safe_url(link) if link else ""
         if url and url in used_urls:
@@ -1793,11 +1808,12 @@ def build_card(now: datetime, cn_sel: List[Cluster], intl_sel: List[Cluster]) ->
         if url:
             used_urls.add(url)
         label = feishu.link(title, url) if url else md_escape(title)
-        return prefix + label
+        return prefix + label + tail
 
     def plain_line(rank: int, c: Cluster) -> str:
         prefix = "%d. " % rank
-        return prefix + _card_title(c, CARD_LINE_WIDTH - _visual_width(prefix))
+        tail = line_tail(c)
+        return prefix + line_title(rank, c, tail) + tail
 
     elements = [
         feishu.md("**国内热点 TOP 10**\n" + "\n".join(card_line(i, c) for i, c in enumerate(cn_sel[:10], 1))),

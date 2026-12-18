@@ -167,6 +167,16 @@ class TestClusterScoring(unittest.TestCase):
         self.assertAlmostEqual(cluster.growth, 0.65)
         self.assertEqual(cluster.score, 75)
 
+    def test_ai_tech_category_gets_modest_score_boost(self):
+        ai = g.Cluster(items=[make_item(title="AI模型发布", rel=0.8, category="AI与科技")])
+        base = g.Cluster(items=[make_item(title="公司财报发布", rel=0.8, category="财经商业")])
+        g.score_clusters([ai, base], None)
+        self.assertEqual(g.CATEGORY_SCORE_MULTIPLIER["AI与科技"], 1.05)
+        self.assertAlmostEqual(ai.impact, 0.80)
+        self.assertAlmostEqual(base.impact, 0.80)
+        self.assertGreater(ai.score, base.score)
+        self.assertEqual(ai.score, int(round(base.score * 1.05)))
+
     def test_overseas_cross_normalized_with_region_weights(self):
         items = [
             make_item("X", "intl", "美国", 1, "Global event", "https://x.com/1", rel=0.8, category="国际局势"),
@@ -440,7 +450,7 @@ class TestLinkAndTitle(unittest.TestCase):
         self.assertNotIn("来源：", displayed)
         self.assertNotIn("xkcd.com", displayed)
 
-    def test_compact_card_lines_single_line_without_source_or_category(self):
+    def test_compact_card_lines_add_category_without_source(self):
         cn = [g.Cluster(
             items=[make_item("微博", title="测试标题", url="https://example.com/1")],
             title="测试标题", category="社会民生", region="cn", score=80, rel=0.8,
@@ -453,22 +463,48 @@ class TestLinkAndTitle(unittest.TestCase):
             category="体育赛事", region="intl", score=70, rel=0.7, platforms=["Google Trends", "Bluesky"],
         )]
         card, fallback = g.build_card(datetime.datetime(2026, 12, 18, 12, 0), cn, intl)
+        self.assertEqual(g.CARD_LINE_WIDTH, 80)
+        self.assertNotIn("width_mode", card["config"])
         for element in card["body"]["elements"]:
             for line in element["content"].splitlines()[1:]:
                 visible = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", line)
                 self.assertLessEqual(g._visual_width(visible), g.CARD_LINE_WIDTH)
                 self.assertNotIn("来源", visible)
                 self.assertNotIn("—", visible)
-                self.assertNotIn("社会民生", visible)
-                self.assertNotIn("体育赛事", visible)
                 self.assertNotIn("Google Trends", visible)
                 self.assertNotIn("Bluesky", visible)
-        self.assertIn("eng vs sa（英格兰 vs 南非·板球测试赛）", card["body"]["elements"][1]["content"])
+                self.assertRegex(visible, r" · (社会民生|体育赛事)$")
+        intl_line = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", card["body"]["elements"][1]["content"].splitlines()[1])
+        self.assertIn("eng vs sa（英格兰 vs 南非·板球测试赛） · 体育赛事", intl_line)
         for line in fallback.splitlines():
             if line.strip()[:1].isdigit():
                 self.assertLessEqual(g._visual_width(line), g.CARD_LINE_WIDTH)
-                self.assertNotIn("（社会民生）", line)
-                self.assertNotIn("（体育赛事）", line)
+                self.assertRegex(line, r" · (社会民生|体育赛事)$")
+
+    def test_long_title_keeps_category_on_single_line(self):
+        long_title = "某地发布新规加强管理" * 8
+        cluster = g.Cluster(
+            items=[make_item("微博", title=long_title, url="https://example.com/1")],
+            title=long_title, category="社会民生", region="cn", score=80, rel=0.8,
+            platforms=["微博"],
+        )
+        card, fallback = g.build_card(
+            datetime.datetime(2026, 12, 18, 12, 0), [cluster],
+            [g.Cluster(items=[make_item("X", "intl", "美国", 1, "Some long overseas topic", "https://x.com/1")],
+                       title="Some long overseas topic", title_zh="某个很长的海外话题标题" * 4,
+                       category="国际局势", region="intl", score=70, rel=0.7, platforms=["X"])],
+        )
+        lines = [line for element in card["body"]["elements"]
+                 for line in element["content"].splitlines()[1:]]
+        for line in lines:
+            visible = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", line)
+            self.assertLessEqual(g._visual_width(visible), g.CARD_LINE_WIDTH)
+        self.assertTrue(lines[0].endswith(" · 社会民生"))
+        self.assertTrue(lines[1].endswith(" · 国际局势"))
+        for line in fallback.splitlines():
+            if line.strip()[:1].isdigit():
+                self.assertLessEqual(g._visual_width(line), g.CARD_LINE_WIDTH)
+                self.assertRegex(line, r" · (社会民生|国际局势)$")
 
     def test_card_title_long_english_keeps_chinese(self):
         title = "Stick Renewed For Season 3 At Apple TV; Owen Wilson Returns For More Golf Comedy"
