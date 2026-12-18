@@ -12,24 +12,6 @@
 
 任务彼此独立, 各发各的卡片.
 
-## 快速开始
-
-1. 在飞书群添加自定义机器人并复制 Webhook; 推荐开启签名校验.
-2. 在项目根目录配置:
-
-    cp .env.example .env
-    open -e .env
-
-   在 `.env` 中填写 `FEISHU_WEBHOOK`; 可选填写 `FEISHU_SECRET` 和 `X_PROXY`.
-3. 验证:
-
-    /usr/bin/python3 notify.py test
-    ./run.sh hot --dry-run
-    /usr/bin/python3 -m unittest discover -s tests -v
-
-   其他任务也支持 `--dry-run`.
-4. 定时任务: 执行 `crontab -e`, 粘贴 `crontab.example` 并修改目录路径.
-
 ## 说明
 
 - 全球热点日报不保存本地报告, 不展示来源域名, 平台或热度评分; 卡片每行显示"序号. 标题(中文释义) · 分类", 保持单行. 同日只发一次, `--force` 可重发, `HOT_TRANSLATE=0` 可关闭翻译.
