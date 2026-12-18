@@ -116,6 +116,19 @@ def send_card(
         )
 
 
+def send_text(
+    text: str,
+    webhook: Optional[str] = None,
+    secret: Optional[str] = None,
+) -> None:
+    """直接发送纯文本消息（卡片预检超限或无需卡片时使用）。"""
+    send_payload(
+        {"msg_type": "text", "content": {"text": text}},
+        webhook=webhook,
+        secret=secret,
+    )
+
+
 def make_card(
     title: str,
     subtitle: Optional[str],

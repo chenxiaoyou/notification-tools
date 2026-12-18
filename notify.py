@@ -6,6 +6,7 @@
     python3 notify.py zcode [--dry-run] [--force]
     python3 notify.py codex [--dry-run] [--force]
     python3 notify.py remind [--dry-run] [--force]
+    python3 notify.py hot [--dry-run] [--force]
     python3 notify.py test [--dry-run]
 """
 
@@ -15,6 +16,7 @@ import argparse
 import sys
 
 from notifier import codex as codex_task
+from notifier import globalhot as hot_task
 from notifier import reminder as reminder_task
 from notifier import selftest as selftest_task
 from notifier import zcode as zcode_task
@@ -26,6 +28,7 @@ HELP = {
     "zcode": "检查 @zcode_ai 是否有智谱鸡蛋可领",
     "codex": "检查 @thsottiaux 和 @OpenAI 是否有 Codex 重置动态",
     "remind": "发送 23:00 学习任务提醒",
+    "hot": "生成并推送全球社媒热点日报",
     "test": "发送一条飞书测试消息",
 }
 
@@ -43,7 +46,7 @@ def _run_byr(dry_run: bool) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="个人飞书通知工具：BYR 十大、智谱鸡蛋、Codex 重置、23:00 学习任务提醒"
+        description="个人飞书通知工具：BYR 十大、智谱鸡蛋、Codex 重置、全球热点日报、23:00 学习任务提醒"
     )
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_text in HELP.items():
@@ -53,7 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
             action="store_true",
             help="只预览，不发送，也不写状态",
         )
-        if name in ("zcode", "codex", "remind"):
+        if name in ("zcode", "codex", "remind", "hot"):
             child.add_argument(
                 "--force",
                 action="store_true",
@@ -76,6 +79,8 @@ def main(argv=None) -> int:
             return codex_task.run(dry_run=args.dry_run, force=args.force)
         if args.command == "remind":
             return reminder_task.run(dry_run=args.dry_run, force=args.force)
+        if args.command == "hot":
+            return hot_task.run(dry_run=args.dry_run, force=args.force)
         if args.command == "test":
             return selftest_task.run(dry_run=args.dry_run)
         raise RuntimeError("未知命令：%s" % args.command)
