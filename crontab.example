@@ -7,7 +7,8 @@
 0 12 * * * cd /Users/chenxiaoyou/pygo/notification-tools && ./run.sh hot >> logs/hot.log 2>&1
 0 19 * * 5 cd /Users/chenxiaoyou/pygo/notification-tools && ./run.sh zcode >> logs/zcode.log 2>&1
 0 10,18 * * * cd /Users/chenxiaoyou/pygo/notification-tools && ./run.sh codex >> logs/codex.log 2>&1
-0 23 * * * cd /Users/chenxiaoyou/pygo/notification-tools && ./run.sh remind >> logs/remind.log 2>&1
+0 8,13,20 * * * cd /Users/chenxiaoyou/pygo/notification-tools && ./run.sh remind start >> logs/remind.log 2>&1
+0 0 * * * cd /Users/chenxiaoyou/pygo/notification-tools && ./run.sh remind >> logs/remind.log 2>&1
 
 # 如果以后想更频繁地检查 Codex，可以改成每小时：
 # 0 * * * * cd /Users/chenxiaoyou/pygo/notification-tools && ./run.sh codex >> logs/codex.log 2>&1

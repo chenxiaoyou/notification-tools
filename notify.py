@@ -5,7 +5,7 @@
     python3 notify.py byr [--dry-run]
     python3 notify.py zcode [--dry-run] [--force]
     python3 notify.py codex [--dry-run] [--force]
-    python3 notify.py remind [--dry-run] [--force]
+    python3 notify.py remind [start|end] [--dry-run] [--force]
     python3 notify.py hot [--dry-run] [--force]
     python3 notify.py test [--dry-run]
 """
@@ -27,7 +27,7 @@ HELP = {
     "byr": "推送北邮人论坛十大热门话题",
     "zcode": "检查 @zcode_ai 是否有智谱鸡蛋可领",
     "codex": "检查 @thsottiaux 和 @OpenAI 是否有 Codex 重置动态",
-    "remind": "发送 23:00 学习任务提醒",
+    "remind": "发送学习提醒：start 开场励志语录，end 今日总结与明日计划（默认）",
     "hot": "生成并推送全球社媒热点日报",
     "test": "发送一条飞书测试消息",
 }
@@ -46,7 +46,7 @@ def _run_byr(dry_run: bool) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="个人飞书通知工具：BYR 十大、智谱鸡蛋、Codex 重置、全球热点日报、23:00 学习任务提醒"
+        description="个人飞书通知工具：BYR 十大、智谱鸡蛋、Codex 重置、全球热点日报、学习提醒"
     )
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_text in HELP.items():
@@ -61,6 +61,14 @@ def build_parser() -> argparse.ArgumentParser:
                 "--force",
                 action="store_true",
                 help="忽略去重，强制检查/重发",
+            )
+        if name == "remind":
+            child.add_argument(
+                "session",
+                nargs="?",
+                choices=("start", "end"),
+                default="end",
+                help="start：开场励志语录；end：今日总结与明日计划（默认）",
             )
     return parser
 
@@ -78,7 +86,7 @@ def main(argv=None) -> int:
         if args.command == "codex":
             return codex_task.run(dry_run=args.dry_run, force=args.force)
         if args.command == "remind":
-            return reminder_task.run(dry_run=args.dry_run, force=args.force)
+            return reminder_task.run(dry_run=args.dry_run, force=args.force, mode=args.session)
         if args.command == "hot":
             return hot_task.run(dry_run=args.dry_run, force=args.force)
         if args.command == "test":
