@@ -15,6 +15,8 @@ SESSIONS = {
     13: ("下午", "13:00–17:30"),
     20: ("晚上", "20:00–24:00"),
 }
+# 收尾卡片上列出明天的学习时段，排计划时照着填
+TOMORROW_SLOTS = "明天学习时段 %s" % " · ".join(slot for _, slot in SESSIONS.values())
 
 # 内置励志语录，不依赖网络；出处只写有把握的。
 QUOTES = [
@@ -76,34 +78,36 @@ def _date_text(now: datetime) -> str:
 
 
 def build_start(now: datetime, index: int):
-    """开场卡片：随机励志语录。"""
+    """开场卡片：本次学习时段、随机励志语录。"""
     quote, author = QUOTES[index]
     date_text = _date_text(now)
     session = SESSIONS.get(now.hour)
     subtitle = "%s · %s %s" % (date_text, session[0], session[1]) if session else date_text
-    elements = [
+    slot = "本次学习时段 %s" % session[1] if session else ""
+    elements = [feishu.md(slot)] if slot else []
+    elements += [
         feishu.md("**「%s」**" % md_escape(quote)),
         feishu.md("—— %s" % md_escape(author)),
         feishu.note(START_TIP),
     ]
     card = feishu.make_card("学习时间到", subtitle, "orange", elements)
-    fallback = (
-        "学习时间到（%s）\n"
-        "「%s」\n"
-        "—— %s\n"
-        "%s" % (subtitle, quote, author, START_TIP)
-    )
+    lines = ["学习时间到（%s）" % subtitle]
+    if slot:
+        lines.append(slot)
+    lines += ["「%s」" % quote, "—— %s" % author, START_TIP]
+    fallback = "\n".join(lines)
     return card, fallback, subtitle
 
 
 def build_end(now: datetime):
-    """收尾卡片：今日总结、明日计划。"""
+    """收尾卡片：今日总结、明日计划、明天的学习时段。"""
     # cron 的 24:00 是次日 0 点触发，算作刚结束的那一天
     day = now - timedelta(days=1) if now.hour == 0 else now
     date_text = _date_text(day)
     elements = [
         feishu.md("**今天的收尾两件事**"),
         feishu.md("☐ 做今天的总结\n☐ 制定明天的计划"),
+        feishu.md(TOMORROW_SLOTS),
         feishu.note(END_TIP),
     ]
     card = feishu.make_card("24:00 今日总结与明日计划", date_text, "blue", elements)
@@ -111,7 +115,8 @@ def build_end(now: datetime):
         "24:00 今日总结与明日计划（%s）\n"
         "1. 做今天的总结\n"
         "2. 制定明天的计划\n"
-        "%s" % (date_text, END_TIP)
+        "%s\n"
+        "%s" % (date_text, TOMORROW_SLOTS, END_TIP)
     )
     return card, fallback, date_text
 

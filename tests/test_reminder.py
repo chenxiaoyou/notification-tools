@@ -12,6 +12,11 @@ MORNING = datetime.datetime(2026, 12, 20, 8, 0, tzinfo=r.BEIJING)
 NIGHT = datetime.datetime(2026, 12, 20, 23, 0, tzinfo=r.BEIJING)
 
 
+def card_texts(card):
+    """卡片正文各元素的文本。"""
+    return [element["content"] for element in card["body"]["elements"]]
+
+
 class TestStartCard(unittest.TestCase):
     def test_pick_avoids_last_index(self):
         for last in range(len(r.QUOTES)):
@@ -27,15 +32,26 @@ class TestStartCard(unittest.TestCase):
         self.assertIn("「%s」" % quote, fallback)
         self.assertIn(author, fallback)
 
+    def test_build_start_states_slot_for_every_session(self):
+        for hour, (_, slot) in r.SESSIONS.items():
+            card, fallback, _ = r.build_start(MORNING.replace(hour=hour), 0)
+            self.assertIn("本次学习时段 %s" % slot, card_texts(card))
+            self.assertIn("本次学习时段 %s" % slot, fallback)
+
     def test_build_start_outside_session_has_no_session(self):
-        _, _, subtitle = r.build_start(MORNING.replace(hour=15), 0)
+        card, fallback, subtitle = r.build_start(MORNING.replace(hour=15), 0)
         self.assertEqual(subtitle, "2026-12-20 周日")
+        self.assertNotIn("本次学习时段", fallback)
+        self.assertNotIn("本次学习时段", "\n".join(card_texts(card)))
 
     def test_build_end_lists_summary_and_plan(self):
-        _, fallback, subtitle = r.build_end(NIGHT)
+        card, fallback, subtitle = r.build_end(NIGHT)
         self.assertEqual(subtitle, "2026-12-20 周日")
         self.assertIn("做今天的总结", fallback)
         self.assertIn("制定明天的计划", fallback)
+        tomorrow = "明天学习时段 8:00–12:00 · 13:00–17:30 · 20:00–24:00"
+        self.assertIn(tomorrow, card_texts(card))
+        self.assertIn(tomorrow, fallback)
 
     def test_build_end_at_midnight_belongs_to_previous_day(self):
         midnight = datetime.datetime(2026, 12, 21, 0, 0, tzinfo=r.BEIJING)
