@@ -7,6 +7,7 @@
     python3 notify.py codex [--dry-run] [--force]
     python3 notify.py remind [start|end] [--dry-run] [--force]
     python3 notify.py hot [--dry-run] [--force]
+    python3 notify.py daily [--dry-run] [--force]
     python3 notify.py test [--dry-run]
 """
 
@@ -15,7 +16,9 @@ from __future__ import annotations
 import argparse
 import sys
 
+from notifier import byr_hot as byr_task
 from notifier import codex as codex_task
+from notifier import daily as daily_task
 from notifier import globalhot as hot_task
 from notifier import reminder as reminder_task
 from notifier import selftest as selftest_task
@@ -29,19 +32,9 @@ HELP = {
     "codex": "检查 @thsottiaux 和 @OpenAI 是否有 Codex 重置动态",
     "remind": "发送学习提醒：start 开场励志语录，end 今日总结与明日计划（默认）",
     "hot": "生成并推送全球社媒热点日报",
+    "daily": "依次推送 BYR 十大和全球热点日报（每天 11:00 的定时任务）",
     "test": "发送一条飞书测试消息",
 }
-
-
-def _run_byr(dry_run: bool) -> int:
-    from notifier import byr_hot
-
-    original = sys.argv
-    sys.argv = ["byr_hot_feishu.py"] + (["--dry-run"] if dry_run else [])
-    try:
-        return byr_hot.main()
-    finally:
-        sys.argv = original
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -56,7 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
             action="store_true",
             help="只预览，不发送，也不写状态",
         )
-        if name in ("zcode", "codex", "remind", "hot"):
+        if name in ("zcode", "codex", "remind", "hot", "daily"):
             child.add_argument(
                 "--force",
                 action="store_true",
@@ -80,7 +73,7 @@ def main(argv=None) -> int:
         if not args.dry_run:
             require_webhook()
         if args.command == "byr":
-            return _run_byr(args.dry_run)
+            return byr_task.run(dry_run=args.dry_run)
         if args.command == "zcode":
             return zcode_task.run(dry_run=args.dry_run, force=args.force)
         if args.command == "codex":
@@ -89,6 +82,8 @@ def main(argv=None) -> int:
             return reminder_task.run(dry_run=args.dry_run, force=args.force, mode=args.session)
         if args.command == "hot":
             return hot_task.run(dry_run=args.dry_run, force=args.force)
+        if args.command == "daily":
+            return daily_task.run(dry_run=args.dry_run, force=args.force)
         if args.command == "test":
             return selftest_task.run(dry_run=args.dry_run)
         raise RuntimeError("未知命令：%s" % args.command)

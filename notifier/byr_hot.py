@@ -1,5 +1,5 @@
-#!/usr/bin/env python3
-# 本文件复用自 https://github.com/chenxiaoyou/byr-hot-feishu （byr_hot_feishu.py）。
+# 本文件改写自 https://github.com/chenxiaoyou/byr-hot-feishu （byr_hot_feishu.py）：
+# 抓取和卡片构建沿用原脚本；配置读取、签名、发送和转义复用本项目的 config / feishu 模块。
 """把北邮人论坛「十大热门话题」推送到飞书群机器人。
 
 数据源是论坛前端自己用的两个接口 (游客可访问, 不用登录):
@@ -8,32 +8,22 @@
 推送走飞书群「自定义机器人」的 Webhook, 消息是一张飞书卡片 (Card 2.0);
 卡片被飞书拒绝时自动退回普通富文本, 保证内容送得到。
 
-用法:
-    把机器人 webhook 写进项目根目录的 .env (也可以用同名环境变量传入):
-        FEISHU_WEBHOOK=https://open.feishu.cn/open-apis/bot/v2/hook/xxxx
-        FEISHU_SECRET=xxxx            # 机器人开启了「签名校验」才需要
-    python3 notifier/byr_hot.py         # 两处都没有 webhook 时只打印预览, 不发送
-    python3 notifier/byr_hot.py --dry-run   # 已配置 webhook 时也只预览不发送, 调样式用
-
-定时示例 (crontab -e, 每天 11:00):
-    0 11 * * * cd /path/to/notification-tools && ./run.sh byr >> logs/byr.log 2>&1
+用法 (webhook 写在项目根目录的 .env, 说明见 README):
+    ./run.sh byr --dry-run   # 只打印预览不发送, 调样式用
+    ./run.sh byr             # 抓取并推送
+    ./run.sh daily           # 每天 11:00 的定时任务: 先推十大, 再推全球热点日报
 """
 
-import argparse
-import base64
-import hashlib
-import hmac
 import html
 import json
-import os
 import re
 import sys
 import time
-import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
+
+from . import feishu
+from .config import WEEKDAYS, md_escape, now_beijing
 
 FEED_URL = "https://bbs.byr.cn/rss/topten"
 ARTICLE_API = "https://bbs.byr.cn/n/b/article/{board}/{aid}.json"
@@ -44,25 +34,6 @@ REPLY_LEN = 60
 MAX_REPLIES = 3  # 每条话题最多展示几条热评
 HOT_RANKS = 3  # 前几名的排名标橙
 FETCH_BUDGET = 45  # 逐篇取热评和回复数的总时限 (秒), 超时后剩下的话题不再取, 不拖累推送
-BEIJING = timezone(timedelta(hours=8))
-WEEKDAYS = "一二三四五六日"
-# 论坛标题/摘要里的 Markdown 特殊字符, 卡片要求用 HTML 实体转义后才按原样显示
-MD_SPECIAL = str.maketrans({
-    "<": "&#60;", ">": "&#62;", "*": "&#42;", "~": "&#126;",
-    "[": "&#91;", "]": "&#93;", "`": "&#96;", "_": "&#95;",
-})
-
-
-def load_dotenv(path):
-    """读取 KEY=VALUE 格式的配置文件, 已设置的环境变量优先。"""
-    try:
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                key, sep, value = line.strip().partition("=")
-                if sep and not key.startswith("#"):
-                    os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
-    except FileNotFoundError:
-        pass
 
 
 def http_get(url, retries=3, timeout=20):
@@ -195,10 +166,6 @@ def enrich_topics(items):
         time.sleep(0.2)
 
 
-def md(text):
-    return text.translate(MD_SPECIAL)
-
-
 def subtitle(now):
     weekday = WEEKDAYS[now.weekday()]
     return f"{now:%m-%d} 周{weekday} · {now:%H:%M} 推送"
@@ -206,7 +173,7 @@ def subtitle(now):
 
 def topic_block(rank, item):
     """一个话题一块: 带边框的容器里是「排名 | 加粗标题·回复数 + 灰色摘要 + 热评」。"""
-    title = md(item["title"])
+    title = md_escape(item["title"])
     if item["link"]:
         title = f"[{title}]({item['link']})"
     line = f"**{title}**"
@@ -216,13 +183,13 @@ def topic_block(rank, item):
     if item["excerpt"]:
         content.append({
             "tag": "markdown",
-            "content": f"<font color='grey'>{md(item['excerpt'])}</font>",
+            "content": f"<font color='grey'>{md_escape(item['excerpt'])}</font>",
             "text_size": "notation",
         })
     for likes, text in item["replies"]:
         content.append({
             "tag": "markdown",
-            "content": f"<font color='grey'>👍 {likes}</font>  {md(text)}",
+            "content": f"<font color='grey'>👍 {likes}</font>  {md_escape(text)}",
         })
     color = "orange" if rank <= HOT_RANKS else "grey"
     return {
@@ -330,77 +297,22 @@ def preview(items, now):
     return "\n".join(out)
 
 
-def sign(timestamp, secret):
-    # 飞书的规则: 以 timestamp + "\n" + 密钥 为 key, 对空串做 HmacSHA256, 再 Base64
-    digest = hmac.new(f"{timestamp}\n{secret}".encode(), b"", hashlib.sha256).digest()
-    return base64.b64encode(digest).decode()
-
-
-class FeishuError(RuntimeError):
-    """飞书明确拒绝了这次请求 (签名、关键词、卡片格式等), 重试没有意义。"""
-
-
-def send(webhook, payload, secret, retries=3, timeout=15):
-    if secret:
-        timestamp = str(int(time.time()))
-        payload["timestamp"] = timestamp
-        payload["sign"] = sign(timestamp, secret)
-    req = urllib.request.Request(
-        webhook,
-        data=json.dumps(payload, ensure_ascii=False).encode(),
-        headers={"Content-Type": "application/json"},
-    )
-    last = None
-    for attempt in range(1, retries + 1):
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                result = json.loads(resp.read())
-            if result.get("code", result.get("StatusCode", 0)) != 0:
-                raise FeishuError(f"飞书拒绝了这条消息: {result}")
-            return
-        except urllib.error.HTTPError as e:
-            raise FeishuError(f"飞书返回 HTTP {e.code}: {e.read().decode(errors='replace')[:300]}") from None
-        except OSError as e:
-            # 不要把 Webhook 地址写进 cron 日志
-            last = str(e).replace(webhook, "<FEISHU_WEBHOOK>")
-            if attempt < retries:
-                time.sleep(3 * attempt)
-    raise RuntimeError(f"发送失败, 已重试 {retries} 次: {last}")
-
-
-def main():
-    ap = argparse.ArgumentParser(description="把北邮人论坛十大热门话题推送到飞书群机器人")
-    ap.add_argument("--dry-run", action="store_true", help="只打印预览, 不发送 (已配置 webhook 时同样生效)")
-    ap.add_argument("--json", action="store_true", help="dry-run 时输出飞书消息的 JSON, 而不是预览文本")
-    args = ap.parse_args()
-    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
-
+def run(dry_run: bool = False) -> int:
+    """抓取并推送十大; dry_run 时只打印预览。抓取或发送失败直接抛异常, 由调用方处理。"""
+    items = parse_items(http_get(FEED_URL))
+    if not items:
+        raise RuntimeError("RSS 里没有解析到任何话题")
+    enrich_topics(items)
+    now = now_beijing()
+    if dry_run:
+        print("[dry-run] 只打印预览, 不发送")
+        print(preview(items, now))
+        return 0
     try:
-        items = parse_items(http_get(FEED_URL))
-        if not items:
-            raise RuntimeError("RSS 里没有解析到任何话题")
-        enrich_topics(items)
-        now = datetime.now(BEIJING)
-        webhook = os.environ.get("FEISHU_WEBHOOK")
-        if args.dry_run or not webhook:
-            why = "指定了 --dry-run" if webhook else "没有配置 webhook (环境变量或 .env 里的 FEISHU_WEBHOOK)"
-            print(f"[dry-run] {why}, 只打印预览, 不发送")
-            print(json.dumps(build_card(items, now), ensure_ascii=False, indent=2) if args.json
-                  else preview(items, now))
-            return 0
-        secret = os.environ.get("FEISHU_SECRET", "")
-        try:
-            send(webhook, build_card(items, now), secret)
-        except FeishuError as e:
-            print(f"卡片被飞书拒绝, 改用富文本重发: {e}", file=sys.stderr)
-            send(webhook, build_post(items, now), secret)
-    except RuntimeError as e:
-        print(f"错误: {e}", file=sys.stderr)
-        return 1
+        feishu.send_payload(build_card(items, now))
+    except feishu.FeishuError as e:
+        print(f"卡片被飞书拒绝, 改用富文本重发: {e}", file=sys.stderr)
+        feishu.send_payload(build_post(items, now))
     with_replies = sum(1 for it in items if it["replies"])
     print(f"已推送 {len(items)} 条话题, 其中 {with_replies} 条带热评")
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

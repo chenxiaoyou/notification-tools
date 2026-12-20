@@ -5,7 +5,7 @@
 
 用法：
     ./run.sh hot --dry-run   # 抓取并打印预览，不发送、不写状态、不保存本地文件
-    ./run.sh hot             # 抓取并推送飞书（每天 12:00 由 cron 调用，每天只推一次）
+    ./run.sh hot             # 抓取并推送飞书（每天 11:00 由 ./run.sh daily 调用，每天只推一次）
     ./run.sh hot --force     # 忽略当日已播报的去重，强制重发
 """
 from __future__ import annotations
