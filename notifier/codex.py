@@ -251,14 +251,16 @@ def _run(dry_run: bool = False, force: bool = False) -> int:
                 print("    " + _excerpt(signal.text, 200).replace("\n", " "))
         return 0
 
-    if not baseline_done and not force:
+    if not baseline_done:
         # 第一次运行只记录基线：没有重置信息就不发消息。
         cx["baseline_done"] = True
-        cx["seen_ids"] = sorted(seen | {signal.key for signal in signals})[-500:]
-        cx["last_check"] = now.isoformat()
-        state.save(st)
-        print("Codex：已记录基线（%d 条现有动态），不发送消息。" % len(signals))
-        return 0
+        seen |= {signal.key for signal in signals}
+        cx["seen_ids"] = sorted(seen)[-500:]
+        if not force:
+            cx["last_check"] = now.isoformat()
+            state.save(st)
+            print("Codex：已记录基线（%d 条现有动态），不发送消息。" % len(signals))
+            return 0
 
     new_signals = [signal for signal in signals if signal.key not in seen]
     if force:
