@@ -153,7 +153,7 @@ def _link_label(signal: Signal) -> str:
     return "查看原推文"
 
 
-def _signal_card(signal: Signal, now: datetime) -> Dict:
+def _signal_card(signal: Signal) -> Dict:
     elements = [
         feishu.md(
             "**判断**\n%s（自动识别，仅供参考）" % KIND_LABELS[signal.kind]
@@ -192,7 +192,7 @@ def _signal_fallback(signal: Signal) -> str:
     )
 
 
-def _print_preview(signals: List[Signal], now: datetime) -> None:
+def _print_preview(signals: List[Signal]) -> None:
     print("Codex 重置信号（@thsottiaux + @OpenAI）：")
     if not signals:
         print("  没有识别到重置相关推文。")
@@ -218,7 +218,7 @@ def run(dry_run: bool = False, force: bool = False) -> int:
 def _run(dry_run: bool = False, force: bool = False) -> int:
     now = now_beijing()
     signals = fetch_signals()
-    _print_preview(signals, now)
+    _print_preview(signals)
 
     st = state.load()
     cx = st.setdefault("codex", {})
@@ -271,7 +271,7 @@ def _run(dry_run: bool = False, force: bool = False) -> int:
         return 0
 
     for signal in new_signals[:2]:
-        feishu.send_card(_signal_card(signal, now), _signal_fallback(signal))
+        feishu.send_card(_signal_card(signal), _signal_fallback(signal))
         seen.add(signal.key)
         cx["seen_ids"] = sorted(seen)[-500:]
         cx["baseline_done"] = True

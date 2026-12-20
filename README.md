@@ -23,7 +23,7 @@
 ## 说明
 
 - 热点日报同日只发一次, `--force` 可重发; 不保存本地报告, 不展示来源域名, 平台或热度评分.
-- Codex 首次运行只记录基线, 不发消息; 学习提醒不检查 `git`, 也不自动提交.
+- Codex 首次运行只记录基线, 不发消息.
 - BYR 十大改写自 [byr-hot-feishu](https://github.com/chenxiaoyou/byr-hot-feishu).
 - 智谱活动以 ZCode 活动页为准; Codex 判断是关键词启发式, 以设置页实际用量为准.
 - 不要提交 `.env`; `.env`, `.state.json` 和日志已在 `.gitignore` 中忽略.

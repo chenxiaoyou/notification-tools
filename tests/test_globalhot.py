@@ -11,9 +11,9 @@ from unittest.mock import patch
 from notifier import globalhot as g
 
 
-def make_item(platform="微博", region="cn", country="中国", rank=1, title="测试事件",
+def make_item(platform="微博", region="cn", rank=1, title="测试事件",
               url="https://example.com/1", **kwargs):
-    return g.Item(platform, region, country, rank, title, url, **kwargs)
+    return g.Item(platform, region, rank, title, url, **kwargs)
 
 
 class TestSourceSpecs(unittest.TestCase):
@@ -115,21 +115,21 @@ class TestClassification(unittest.TestCase):
 class TestItemScoring(unittest.TestCase):
     def test_platform_relative_weights(self):
         cases = [
-            ("虎扑", "cn", "中国", "虎扑热帖", 0.55),
-            ("贴吧", "cn", "中国", "贴吧热议", 0.85),
-            ("Bluesky", "intl", "美国/全球", "Bluesky topic", 0.90),
+            ("虎扑", "cn", "虎扑热帖", 0.55),
+            ("贴吧", "cn", "贴吧热议", 0.85),
+            ("Bluesky", "intl", "Bluesky topic", 0.90),
         ]
-        for platform, region, country, title, expected in cases:
+        for platform, region, title, expected in cases:
             with self.subTest(platform=platform):
                 result = g.SourceResult(platform, "ok", [
-                    make_item(platform, region, country, 1, title, "https://example.com/x", hot=100)
+                    make_item(platform, region, 1, title, "https://example.com/x", hot=100)
                 ])
                 g.score_items([result])
                 self.assertAlmostEqual(result.items[0].rel, expected)
 
     def test_x_hot_not_double_counted_in_engage(self):
         result = g.SourceResult("X", "ok", [
-            make_item("X", "intl", "美国", 1, "Some trend", "https://x.com/1", hot=100)
+            make_item("X", "intl", 1, "Some trend", "https://x.com/1", hot=100)
         ])
         g.score_items([result])
         self.assertIsNone(result.items[0].engage)
@@ -138,14 +138,14 @@ class TestItemScoring(unittest.TestCase):
         for title, expected in (("#FTTB", 0.72), ("ethan", 0.585)):
             with self.subTest(title=title):
                 result = g.SourceResult("X", "ok", [
-                    make_item("X", "intl", "美国", 1, title, "https://x.com/1")
+                    make_item("X", "intl", 1, title, "https://x.com/1")
                 ])
                 g.score_items([result])
                 self.assertAlmostEqual(result.items[0].rel, expected)
 
     def test_producthunt_unranked(self):
         result = g.SourceResult("Product Hunt", "ok", [
-            make_item("Product Hunt", "intl", "美国/全球", 1, "New product", "https://ph.example/1", unranked=True)
+            make_item("Product Hunt", "intl", 1, "New product", "https://ph.example/1", unranked=True)
         ])
         g.score_items([result])
         self.assertAlmostEqual(result.items[0].rel, 0.30)
@@ -179,9 +179,9 @@ class TestClusterScoring(unittest.TestCase):
 
     def test_overseas_cross_normalized_with_region_weights(self):
         items = [
-            make_item("X", "intl", "美国", 1, "Global event", "https://x.com/1", rel=0.8, category="国际局势"),
-            make_item("Google Trends", "intl", "美国", 1, "Global event", "https://g.co/1", rel=0.7, category="国际局势"),
-            make_item("Hacker News", "intl", "美国", 1, "Global event", "https://news.ycombinator.com/1", rel=0.6, category="国际局势"),
+            make_item("X", "intl", 1, "Global event", "https://x.com/1", rel=0.8, category="国际局势"),
+            make_item("Google Trends", "intl", 1, "Global event", "https://g.co/1", rel=0.7, category="国际局势"),
+            make_item("Hacker News", "intl", 1, "Global event", "https://news.ycombinator.com/1", rel=0.6, category="国际局势"),
         ]
         cluster = g.Cluster(items=items)
         g.score_clusters([cluster], [{"date": "2026-12-18", "rows": []}])
@@ -191,9 +191,9 @@ class TestClusterScoring(unittest.TestCase):
 
     def test_chinese_title_with_cn_source_stays_domestic(self):
         items = [
-            make_item("Hacker News", "intl", "美国", 1, "如何评价Mistral模型", "https://news.ycombinator.com/1",
+            make_item("Hacker News", "intl", 1, "如何评价Mistral模型", "https://news.ycombinator.com/1",
                       rel=0.9, category="AI与科技"),
-            make_item("知乎", "cn", "中国", 1, "如何评价Mistral模型", "https://zhihu.com/1",
+            make_item("知乎", "cn", 1, "如何评价Mistral模型", "https://zhihu.com/1",
                       rel=0.2, category="AI与科技"),
         ]
         cluster = g.Cluster(items=items)
@@ -218,14 +218,12 @@ class TestClusterScoring(unittest.TestCase):
         cluster = g.Cluster(items=[make_item(title="测试事件", rel=0.6, category="社会民生")])
         g.score_clusters([cluster], history)
         self.assertAlmostEqual(cluster.growth, 0.80)
-        self.assertFalse(cluster.is_new)
 
     def test_new_topic_growth(self):
         history = [{"date": "2026-12-17", "rows": [{"n": "完全不同", "t": "完全不同", "rel": 0.5}]}]
         cluster = g.Cluster(items=[make_item(title="全新事件", rel=0.6, category="社会民生")])
         g.score_clusters([cluster], history)
         self.assertAlmostEqual(cluster.growth, 0.64)
-        self.assertTrue(cluster.is_new)
 
     def test_legacy_snapshot_is_supported(self):
         history = [{"n": g._norm_title("测试事件"), "t": "测试事件", "rel": 0.5}]
@@ -279,20 +277,20 @@ class TestClustering(unittest.TestCase):
 
     def test_english_subject_swap_not_merged(self):
         items = [
-            make_item("Bluesky", "intl", "美国/全球", 1, "Apple launches new phone", "https://a", rel=0.8),
-            make_item("Hacker News", "intl", "美国/全球", 1, "Xiaomi launches new phone", "https://b", rel=0.7),
+            make_item("Bluesky", "intl", 1, "Apple launches new phone", "https://a", rel=0.8),
+            make_item("Hacker News", "intl", 1, "Xiaomi launches new phone", "https://b", rel=0.7),
         ]
         self.assertEqual(len(g.build_clusters(items)), 2)
         same = [
-            make_item("Bluesky", "intl", "美国/全球", 1, "Apple launches new phone", "https://a", rel=0.8),
-            make_item("Hacker News", "intl", "美国/全球", 1, "Apple unveils new phone", "https://b", rel=0.7),
+            make_item("Bluesky", "intl", 1, "Apple launches new phone", "https://a", rel=0.8),
+            make_item("Hacker News", "intl", 1, "Apple unveils new phone", "https://b", rel=0.7),
         ]
         self.assertEqual(len(g.build_clusters(same)), 1)
 
     def test_mixed_language_subject_swap_not_merged(self):
         items = [
-            make_item("Bluesky", "intl", "美国/全球", 1, "苹果 launches new phone", "https://a", rel=0.8),
-            make_item("Hacker News", "intl", "美国/全球", 1, "Xiaomi launches new phone", "https://b", rel=0.7),
+            make_item("Bluesky", "intl", 1, "苹果 launches new phone", "https://a", rel=0.8),
+            make_item("Hacker News", "intl", 1, "Xiaomi launches new phone", "https://b", rel=0.7),
         ]
         self.assertEqual(len(g.build_clusters(items)), 2)
 
@@ -300,8 +298,8 @@ class TestClustering(unittest.TestCase):
         self.assertFalse(g._looks_like_subject_swap_en("How to watch tonight game", "Where to watch tonight game"))
         self.assertFalse(g._looks_like_subject_swap_en("Live updates on the storm", "Latest updates on the storm"))
         items = [
-            make_item("Bluesky", "intl", "美国/全球", 1, "How to watch tonight game", "https://a", rel=0.8),
-            make_item("Hacker News", "intl", "美国/全球", 1, "Where to watch tonight game", "https://b", rel=0.7),
+            make_item("Bluesky", "intl", 1, "How to watch tonight game", "https://a", rel=0.8),
+            make_item("Hacker News", "intl", 1, "Where to watch tonight game", "https://b", rel=0.7),
         ]
         self.assertEqual(len(g.build_clusters(items)), 1)
 
@@ -341,7 +339,7 @@ class TestLinkAndTitle(unittest.TestCase):
 
     def test_card_title_keeps_chinese_and_balanced_parens(self):
         cluster = g.Cluster(
-            items=[make_item("Bluesky", "intl", "美国", 1, "Arrest warrant for Border Patrol agent", "https://bsky.app/x")],
+            items=[make_item("Bluesky", "intl", 1, "Arrest warrant for Border Patrol agent", "https://bsky.app/x")],
             title="Arrest warrant for Border Patrol agent",
             title_zh="边境巡逻队探员遭逮捕令",
             context="Jesus Ochoa faces a state murder complaint over Alex Pretti's death.",
@@ -356,7 +354,7 @@ class TestLinkAndTitle(unittest.TestCase):
 
     def test_display_title_fallback(self):
         cluster = g.Cluster(
-            items=[make_item("Bluesky", "intl", "美国/全球", 1, "Unknown English topic", "https://bsky.app/x")],
+            items=[make_item("Bluesky", "intl", 1, "Unknown English topic", "https://bsky.app/x")],
             title="Unknown English topic", category="新兴趋势", platforms=["Bluesky"],
         )
         self.assertIn("英文话题，中文释义暂缺", g.display_title(cluster))
@@ -413,7 +411,7 @@ class TestLinkAndTitle(unittest.TestCase):
 
     def test_matchup_skips_literal_title_machine_translation(self):
         cluster = g.Cluster(
-            items=[make_item("Google Trends", "intl", "美国", 1, "eng vs sa", "https://g.co/1",
+            items=[make_item("Google Trends", "intl", 1, "eng vs sa", "https://g.co/1",
                              context="South Africa vs England: first men's Test, day two - live",
                              context_kind="news")],
             title="eng vs sa", context="South Africa vs England: first men's Test, day two - live",
@@ -429,7 +427,7 @@ class TestLinkAndTitle(unittest.TestCase):
 
     def test_compact_overseas_gloss_prefers_context_for_cryptic(self):
         cluster = g.Cluster(
-            items=[make_item("Google Trends", "intl", "美国", 1, "xqc", "https://g.co/1")],
+            items=[make_item("Google Trends", "intl", 1, "xqc", "https://g.co/1")],
             title="xqc", context_zh="xQc 的愤怒编程直播展示了为什么 AI 提示工程已经正式宣告死亡",
             category="AI与科技", platforms=["Google Trends"],
         )
@@ -441,7 +439,7 @@ class TestLinkAndTitle(unittest.TestCase):
 
     def test_source_context_not_in_display_title(self):
         cluster = g.Cluster(
-            items=[make_item("Hacker News", "intl", "美国/全球", 1, "Internet Friends", "https://xkcd.com/1",
+            items=[make_item("Hacker News", "intl", 1, "Internet Friends", "https://xkcd.com/1",
                              context="xkcd.com", context_kind="source")],
             title="Internet Friends", context="xkcd.com", context_kind="source",
             category="网络文化与流行梗", platforms=["Hacker News"],
@@ -457,7 +455,7 @@ class TestLinkAndTitle(unittest.TestCase):
             platforms=["微博", "百度"],
         )]
         intl = [g.Cluster(
-            items=[make_item("Google Trends", "intl", "美国", 1, "eng vs sa", "https://example.com/2")],
+            items=[make_item("Google Trends", "intl", 1, "eng vs sa", "https://example.com/2")],
             title="eng vs sa", title_zh="英格兰 vs 南非·板球测试赛",
             context="South Africa vs England: first men's Test, day two - live", context_kind="news",
             category="体育赛事", region="intl", score=70, rel=0.7, platforms=["Google Trends", "Bluesky"],
@@ -490,7 +488,7 @@ class TestLinkAndTitle(unittest.TestCase):
         )
         card, fallback = g.build_card(
             datetime.datetime(2026, 12, 18, 12, 0), [cluster],
-            [g.Cluster(items=[make_item("X", "intl", "美国", 1, "Some long overseas topic", "https://x.com/1")],
+            [g.Cluster(items=[make_item("X", "intl", 1, "Some long overseas topic", "https://x.com/1")],
                        title="Some long overseas topic", title_zh="某个很长的海外话题标题" * 4,
                        category="国际局势", region="intl", score=70, rel=0.7, platforms=["X"])],
         )
@@ -509,7 +507,7 @@ class TestLinkAndTitle(unittest.TestCase):
     def test_card_title_long_english_keeps_chinese(self):
         title = "Stick Renewed For Season 3 At Apple TV; Owen Wilson Returns For More Golf Comedy"
         cluster = g.Cluster(
-            items=[make_item("Bluesky", "intl", "美国", 1, title, "https://bsky.app/x")],
+            items=[make_item("Bluesky", "intl", 1, title, "https://bsky.app/x")],
             title=title, title_zh="《棍子》续订第三季，欧文·威尔逊回归高尔夫喜剧",
             context="The comedy series returns for a third season.",
             context_zh="这部喜剧剧集将回归第三季。",
@@ -523,13 +521,13 @@ class TestLinkAndTitle(unittest.TestCase):
 
     def test_x_label_only_for_x_titles(self):
         non_x = g.Cluster(
-            items=[make_item("Google Trends", "intl", "美国", 1, "#Climate", "https://g.co")],
+            items=[make_item("Google Trends", "intl", 1, "#Climate", "https://g.co")],
             title="#Climate", title_zh="#气候", category="新兴趋势", platforms=["Google Trends"],
         )
         self.assertNotIn("X 美国趋势话题", g.display_title(non_x))
         self.assertIn("#气候", g.display_title(non_x))
         x = g.Cluster(
-            items=[make_item("X", "intl", "美国", 1, "#Unknown", "https://x.com")],
+            items=[make_item("X", "intl", 1, "#Unknown", "https://x.com")],
             title="#Unknown", category="新兴趋势", platforms=["X"],
         )
         self.assertIn("X 美国趋势话题", g.display_title(x))
@@ -540,7 +538,7 @@ class TestLinkAndTitle(unittest.TestCase):
         self.assertFalse(g._is_cryptic_trend("Christmas"))
         self.assertTrue(g._is_cryptic_trend("ethan"))
         cluster = g.Cluster(
-            items=[make_item("X", "intl", "美国", 1, "Apple", "https://x.com")],
+            items=[make_item("X", "intl", 1, "Apple", "https://x.com")],
             title="Apple", title_zh="苹果", category="AI与科技", platforms=["X"],
         )
         self.assertTrue(g._should_translate_title(cluster))
@@ -574,7 +572,7 @@ class TestSelection(unittest.TestCase):
     def test_default_platform_cap_three(self):
         categories = ["国际局势", "娱乐影视", "AI与科技", "财经商业"]
         clusters = [
-            g.Cluster(items=[make_item("Bluesky", "intl", "美国", 1, "话题%d" % i, "https://bsky.app/x")],
+            g.Cluster(items=[make_item("Bluesky", "intl", 1, "话题%d" % i, "https://bsky.app/x")],
                       title="话题%d" % i, category=categories[i], region="intl", score=100 - i,
                       rel=0.9, platforms=["Bluesky"])
             for i in range(4)
@@ -585,7 +583,7 @@ class TestSelection(unittest.TestCase):
     def test_same_platform_cap(self):
         def cluster(title, score, platform="Bluesky"):
             return g.Cluster(
-                items=[make_item(platform, "intl", "美国", 1, title, "https://bsky.app/x")],
+                items=[make_item(platform, "intl", 1, title, "https://bsky.app/x")],
                 title=title, category="国际局势", region="intl", score=score,
                 rel=score / 100.0, platforms=[platform],
             )
@@ -690,7 +688,6 @@ class TestCollectorsOffline(unittest.TestCase):
         item = result.items[0]
         self.assertEqual(item.platform, "Bluesky")
         self.assertEqual(item.hot, 123)
-        self.assertEqual(item.hot_text, "123 帖子")
         self.assertEqual(item.category, "财经商业")
         self.assertEqual(item.url, "https://bsky.app/profile/x/feed/1")
         self.assertEqual(item.context, "A description")
@@ -761,7 +758,7 @@ class TestTranslation(unittest.TestCase):
     def test_circuit_breaker_stops_after_three_failures(self):
         clusters = []
         for i in range(8):
-            item = make_item("Bluesky", "intl", "美国", i + 1, "English topic %d" % i,
+            item = make_item("Bluesky", "intl", i + 1, "English topic %d" % i,
                              "https://bsky.app/x", context="Some English background", context_kind="bluesky")
             clusters.append(g.Cluster(items=[item], title="English topic %d" % i,
                                       context="Some English background", context_kind="bluesky",
@@ -787,7 +784,7 @@ class TestTranslation(unittest.TestCase):
 
     def test_disabled_translation_makes_no_requests(self):
         cluster = g.Cluster(
-            items=[make_item("Bluesky", "intl", "美国", 1, "English topic", "https://bsky.app/x")],
+            items=[make_item("Bluesky", "intl", 1, "English topic", "https://bsky.app/x")],
             title="English topic", category="新兴趋势", platforms=["Bluesky"],
         )
         with patch.object(g, "_translation_enabled", return_value=False), \

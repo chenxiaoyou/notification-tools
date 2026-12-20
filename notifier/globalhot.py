@@ -33,22 +33,22 @@ STATE_KEY = "hotdaily"
 CARD_BYTES_LIMIT = 28000  # 飞书卡片限制约 30KB，预留余量；超限直接走文本回退
 CARD_LINE_WIDTH = 80  # 飞书默认卡片（600px 宽）单行可见宽度上限（ASCII=1，中文/全角=2）
 
-# 平台/来源元数据：(来源名, 类型, 地区, 国家, URL, 备注)
+# 平台/来源元数据：(来源名, 类型, URL, 备注)
 SOURCE_SPECS = [
-    ("微博", "weibo", "cn", "中国", "https://60s.viki.moe/v2/weibo", "第三方镜像接口 60s.viki.moe；官方接口直连 403"),
-    ("知乎", "zhihu", "cn", "中国", "https://60s.viki.moe/v2/zhihu", "第三方镜像接口 60s.viki.moe；官方接口 401"),
-    ("抖音", "douyin", "cn", "中国", "https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/word/", "iesdouyin 公开榜单接口"),
-    ("百度", "baidu", "cn", "中国", "https://top.baidu.com/api/board?platform=wise&tab=realtime", "实时榜；无热度值，按榜单位次计"),
-    ("今日头条", "toutiao", "cn", "中国", "https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc", "含 HotValue 与“新进展/新事件上榜/辟谣”等标签"),
-    ("哔哩哔哩", "bilibili", "cn", "中国", "https://api.bilibili.com/x/web-interface/popular?ps=50&pn=1", "popular 接口；热度用播放量近似"),
-    ("快手", "kuaishou", "cn", "中国", "https://www.kuaishou.com/", "首页热榜 HTML；跳过置顶（rank 0）"),
-    ("虎扑", "hupu", "cn", "中国", "https://bbs.hupu.com/all-gambia", "步行街 HTML；无热度值，按页面顺序计"),
-    ("贴吧", "tieba", "cn", "中国", "https://tieba.baidu.com/hottopic/browse/topicList", "贴吧热议 JSON；热度=讨论数"),
-    ("X", "x_trends", "intl", "美国", "https://www.getdaytrends.com/united-states/", "第三方趋势镜像（美国）；部分趋势词无推文量"),
-    ("Google Trends", "gtrends", "intl", "美国", "https://trends.google.com/trending/rss?geo=US", "美国每日趋势 RSS；流量为约数"),
-    ("Bluesky", "bluesky", "intl", "美国/全球", "https://api.bsky.app/xrpc/app.bsky.unspecced.getTrends?limit=20", "官方公开 AppView 趋势接口；热度=帖子数，部分话题为全球"),
-    ("Hacker News", "hackernews", "intl", "美国/全球", "https://hacker-news.firebaseio.com/v0/topstories.json", "官方 Firebase API，取 Top 20 帖子"),
-    ("Product Hunt", "producthunt", "intl", "美国/全球", "https://www.producthunt.com/feed", "Atom Feed 推荐顺序，无投票数，仅作新观察不参与高热度排名"),
+    ("微博", "weibo", "https://60s.viki.moe/v2/weibo", "第三方镜像接口 60s.viki.moe；官方接口直连 403"),
+    ("知乎", "zhihu", "https://60s.viki.moe/v2/zhihu", "第三方镜像接口 60s.viki.moe；官方接口 401"),
+    ("抖音", "douyin", "https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/word/", "iesdouyin 公开榜单接口"),
+    ("百度", "baidu", "https://top.baidu.com/api/board?platform=wise&tab=realtime", "实时榜；无热度值，按榜单位次计"),
+    ("今日头条", "toutiao", "https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc", "含 HotValue 与“新进展/新事件上榜/辟谣”等标签"),
+    ("哔哩哔哩", "bilibili", "https://api.bilibili.com/x/web-interface/popular?ps=50&pn=1", "popular 接口；热度用播放量近似"),
+    ("快手", "kuaishou", "https://www.kuaishou.com/", "首页热榜 HTML；跳过置顶（rank 0）"),
+    ("虎扑", "hupu", "https://bbs.hupu.com/all-gambia", "步行街 HTML；无热度值，按页面顺序计"),
+    ("贴吧", "tieba", "https://tieba.baidu.com/hottopic/browse/topicList", "贴吧热议 JSON；热度=讨论数"),
+    ("X", "x_trends", "https://www.getdaytrends.com/united-states/", "第三方趋势镜像（美国）；部分趋势词无推文量"),
+    ("Google Trends", "gtrends", "https://trends.google.com/trending/rss?geo=US", "美国每日趋势 RSS；流量为约数"),
+    ("Bluesky", "bluesky", "https://api.bsky.app/xrpc/app.bsky.unspecced.getTrends?limit=20", "官方公开 AppView 趋势接口；热度=帖子数，部分话题为全球"),
+    ("Hacker News", "hackernews", "https://hacker-news.firebaseio.com/v0/topstories.json", "官方 Firebase API，取 Top 20 帖子"),
+    ("Product Hunt", "producthunt", "https://www.producthunt.com/feed", "Atom Feed 推荐顺序，无投票数，仅作新观察不参与高热度排名"),
 ]
 
 # 分类轻微倾斜：在综合评分基础上放大，用于适度提高特定分类的入选机会。
@@ -241,16 +241,6 @@ def parse_number(value) -> Optional[float]:
     return number * mult
 
 
-def format_cn_count(number: Optional[float]) -> str:
-    if number is None:
-        return ""
-    if number >= 1e8:
-        return "%.2f亿" % (number / 1e8)
-    if number >= 1e4:
-        return "%.1f万" % (number / 1e4)
-    return "%d" % int(round(number))
-
-
 def classify(title: str) -> str:
     for category, pattern in _CATEGORY_RULES:
         if pattern.search(title or ""):
@@ -258,32 +248,14 @@ def classify(title: str) -> str:
     return "社会民生" if _has_cjk(title or "") else "新兴趋势"
 
 
-def _infer_country(title: str, default: str = "美国/全球") -> str:
-    low = (title or "").lower()
-    if any(k in low for k in ("canada", "bill c-22", "lawful access", "c-22")):
-        return "加拿大"
-    if any(k in low for k in ("house of lords", "burnham", "britain", "uk ", "uk's", "british")):
-        return "英国"
-    if any(k in low for k in ("gukesh", "india", "indian")):
-        return "印度"
-    if any(k in low for k in ("epstein", "trump", "congress", "senate", "white house", "green card",
-                              "uscis", "n-400", "fbi", "nvidia", "marvel", "avengers", "nfl", "49ers",
-                              "chargers", "google", "1password", "keycloak", "anthropic", "claude",
-                              "mistral", "openai", "product hunt", "reddit")):
-        return "美国"
-    return default
-
-
 @dataclass
 class Item:
     platform: str
     region: str  # "cn" / "intl"
-    country: str
     rank: int
     title: str
     url: str
     hot: Optional[float] = None
-    hot_text: str = ""
     label: str = ""
     category: str = ""
     answers: Optional[float] = None
@@ -291,7 +263,6 @@ class Item:
     likes: Optional[float] = None
     comments: Optional[float] = None
     unranked: bool = False
-    note: str = ""
     context: str = ""
     context_kind: str = ""
     rel: float = 0.0
@@ -314,7 +285,6 @@ class Cluster:
     title_zh: str = ""
     category: str = ""
     region: str = "cn"
-    country: str = "中国"
     platforms: List[str] = field(default_factory=list)
     score: int = 0
     rel: float = 0.0
@@ -322,11 +292,7 @@ class Cluster:
     cross: float = 0.0
     engage: float = 0.0
     impact: float = 0.0
-    trend: str = ""
-    growth_estimated: bool = True
-    is_new: bool = False
     labels: List[str] = field(default_factory=list)
-    member_titles: List[str] = field(default_factory=list)
     context: str = ""
     context_zh: str = ""
     context_kind: str = ""
@@ -362,9 +328,8 @@ def collect_weibo() -> SourceResult:
         if not title:
             continue
         hot = parse_number(row.get("hot_value"))
-        items.append(Item("微博", "cn", "中国", rank, title, row.get("link") or "",
-                          hot=hot, hot_text=(format_cn_count(hot) + "热度") if hot else "",
-                          category=classify(title), note="第三方镜像"))
+        items.append(Item("微博", "cn", rank, title, row.get("link") or "",
+                          hot=hot, category=classify(title)))
     return _result("微博", items, url, "第三方镜像接口 60s.viki.moe；官方接口 403，未使用官方 API")
 
 
@@ -379,9 +344,9 @@ def collect_zhihu() -> SourceResult:
             continue
         hot_text = _clean_inline(row.get("hot_value_desc") or "")
         answers = parse_number(row.get("answer_cnt"))
-        items.append(Item("知乎", "cn", "中国", rank, title, row.get("link") or "",
-                          hot=parse_number(hot_text), hot_text=hot_text,
-                          category=classify(title), answers=answers, note="第三方镜像"))
+        items.append(Item("知乎", "cn", rank, title, row.get("link") or "",
+                          hot=parse_number(hot_text),
+                          category=classify(title), answers=answers))
     return _result("知乎", items, url, "第三方镜像接口 60s.viki.moe；官方接口 401，未使用官方 API")
 
 
@@ -395,10 +360,9 @@ def collect_douyin() -> SourceResult:
         if not title:
             continue
         hot = parse_number(row.get("hot_value"))
-        items.append(Item("抖音", "cn", "中国", rank, title,
+        items.append(Item("抖音", "cn", rank, title,
                           "https://www.douyin.com/search/" + urllib.parse.quote(title),
-                          hot=hot, hot_text=(format_cn_count(hot) + "热度") if hot else "",
-                          category=classify(title)))
+                          hot=hot, category=classify(title)))
     return _result("抖音", items, url, "iesdouyin 公开榜单接口")
 
 
@@ -427,9 +391,8 @@ def collect_baidu() -> SourceResult:
         if not title:
             continue
         hot = parse_number(row.get("hotScore"))
-        items.append(Item("百度", "cn", "中国", rank, title, row.get("url") or "",
-                          hot=hot, hot_text=(format_cn_count(hot) + "热度") if hot else "",
-                          label="置顶" if row.get("isTop") else "", category=classify(title)))
+        items.append(Item("百度", "cn", rank, title, row.get("url") or "",
+                          hot=hot, label="置顶" if row.get("isTop") else "", category=classify(title)))
     return _result("百度", items, url, "实时榜；接口未提供热度值，按榜单位次计")
 
 
@@ -451,9 +414,8 @@ def collect_toutiao() -> SourceResult:
         hot = parse_number(row.get("HotValue"))
         label = _clean_inline(row.get("LabelDesc") or row.get("Label") or "")
         link = _clean_toutiao_url(row.get("Url") or "")
-        items.append(Item("今日头条", "cn", "中国", rank, title, link,
-                          hot=hot, hot_text=(format_cn_count(hot) + "热度") if hot else "",
-                          label=label, category=classify(title)))
+        items.append(Item("今日头条", "cn", rank, title, link,
+                          hot=hot, label=label, category=classify(title)))
     return _result("今日头条", items, url, "含 HotValue 与平台标签（新进展/新事件上榜/辟谣等）")
 
 
@@ -472,10 +434,8 @@ def collect_bilibili() -> SourceResult:
         bvid = row.get("bvid") or ""
         link = ("https://www.bilibili.com/video/" + bvid) if bvid else ""
         tname = _clean_inline(row.get("tname") or "")
-        items.append(Item("哔哩哔哩", "cn", "中国", rank, title, link,
-                          hot=views, hot_text=("播放 " + format_cn_count(views)) if views else "",
-                          category=classify(title + " " + tname), views=views, likes=likes,
-                          note=("分区：" + tname) if tname else ""))
+        items.append(Item("哔哩哔哩", "cn", rank, title, link,
+                          hot=views, category=classify(title + " " + tname), views=views, likes=likes))
     return _result("哔哩哔哩", items, url, "popular 接口；热度用播放量近似，互动用点赞/播放参考")
 
 
@@ -500,8 +460,8 @@ def collect_kuaishou() -> SourceResult:
         hot_text = _strip_tags(hot_m.group(1)) if hot_m else ""
         link_m = re.search(r'<a href="([^"]+)" class="rank-name"', seg)
         link = _safe_url(html_lib.unescape(link_m.group(1))) if link_m else ""
-        items.append(Item("快手", "cn", "中国", rank, title, link or url,
-                          hot=parse_number(hot_text), hot_text=hot_text, category=classify(title)))
+        items.append(Item("快手", "cn", rank, title, link or url,
+                          hot=parse_number(hot_text), category=classify(title)))
     items.sort(key=lambda x: x.rank)
     return _result("快手", items, url, "首页 HTML 热榜；已跳过置顶项（rank 0）")
 
@@ -521,8 +481,7 @@ def _parse_hn_item(item_id: int, rank: int) -> Optional[Item]:
     domain = urllib.parse.urlparse(link).netloc.lower()
     if domain.startswith("www."):
         domain = domain[4:]
-    return Item("Hacker News", "intl", _infer_country(title, "美国/全球"), rank, title, link,
-                hot=score, hot_text=("%d 分" % int(score)) if score else "",
+    return Item("Hacker News", "intl", rank, title, link, hot=score,
                 category=classify(title), comments=comments, context=domain or "news.ycombinator.com", context_kind="source")
 
 
@@ -570,8 +529,8 @@ def collect_gtrends() -> SourceResult:
             slug = urllib.parse.unquote(urllib.parse.urlsplit(news_links[0]).path)
             slug = slug.replace("-", " ").replace("_", " ")[:160]
         hint = (title + " " + (news_titles[0][:80] if news_titles else "") + " " + slug).strip()
-        items.append(Item("Google Trends", "intl", "美国", rank, title, link,
-                          hot=parse_number(traffic), hot_text=("搜索热度 " + traffic) if traffic else "",
+        items.append(Item("Google Trends", "intl", rank, title, link,
+                          hot=parse_number(traffic),
                           category=classify(hint), context=news_titles[0] if news_titles else "", context_kind="news"))
     return _result("Google Trends", items, url, "美国每日趋势 RSS（geo=US）")
 
@@ -614,10 +573,9 @@ def collect_x_trends() -> SourceResult:
     items = []
     for idx, row in enumerate(unique_rows[:30], 1):
         count_text = row["count"]
-        items.append(Item("X", "intl", "美国", idx, row["name"], row["link"],
+        items.append(Item("X", "intl", idx, row["name"], row["link"],
                           hot=parse_number(count_text) if count_text else None,
-                          hot_text=(count_text + " tweets") if count_text else "趋势榜第%d（无推文量）" % idx,
-                          category=classify(row["name"]), note="第三方趋势镜像"))
+                          category=classify(row["name"])))
     return _result("X", items, url, "getdaytrends 美国趋势镜像；已按趋势词去重，部分趋势词无推文量，按榜单位次近似")
 
 
@@ -656,10 +614,8 @@ def collect_bluesky() -> SourceResult:
             link = "https://bsky.app/search?q=" + urllib.parse.quote(title)
         category = category_map.get((row.get("category") or "").strip().lower()) or classify(title + " " + desc)
         rank = len(items) + 1
-        items.append(Item("Bluesky", "intl", _infer_country(title + " " + desc), rank, title, link,
-                          hot=hot,
-                          hot_text=("%d 帖子" % int(hot)) if hot else "趋势榜第%d（无帖子数）" % rank,
-                          category=category, context=desc, context_kind="bluesky"))
+        items.append(Item("Bluesky", "intl", rank, title, link,
+                          hot=hot, category=category, context=desc, context_kind="bluesky"))
     status = "ok" if len(items) >= 8 else ("partial" if items else "failed")
     return _result("Bluesky", items, url, "Bluesky 官方公开 AppView 趋势接口；热度=帖子数，附注=话题描述", status=status)
 
@@ -678,13 +634,11 @@ def collect_producthunt() -> SourceResult:
         link = link_el.attrib.get("href", "") if link_el is not None else ""
         content = entry.findtext("{http://www.w3.org/2005/Atom}content") or ""
         tagline = _strip_tags(content).split("Discussion")[0].strip(" |")
-        updated = _clean_inline(entry.findtext("{http://www.w3.org/2005/Atom}updated") or "")
         category = classify(title + " " + tagline)
         if category == "新兴趋势" and not _has_cjk(title + " " + tagline):
             category = "消费与生活方式"
-        items.append(Item("Product Hunt", "intl", "美国/全球", rank, title, link,
-                          hot=None, hot_text=("Feed 更新 " + updated[:16]) if updated else "Feed 未排序",
-                          category=category, unranked=True, note=tagline, context=tagline, context_kind="tagline"))
+        items.append(Item("Product Hunt", "intl", rank, title, link,
+                          category=category, unranked=True, context=tagline, context_kind="tagline"))
     return _result("Product Hunt", items, url, "Atom Feed 前 10 条（Feed 推荐顺序，无投票/时间排名数据，不参与高热度排名）")
 
 
@@ -706,10 +660,8 @@ def collect_tieba() -> SourceResult:
         if not link and row.get("topic_id"):
             link = ("https://tieba.baidu.com/hottopic/browse/hottopic?topic_id="
                     + urllib.parse.quote(str(row.get("topic_id"))))
-        desc = _clean_inline(row.get("topic_desc") or row.get("abstract") or "")
-        items.append(Item("贴吧", "cn", "中国", rank, title, link,
-                          hot=hot, hot_text=(format_cn_count(hot) + "讨论") if hot else "",
-                          category=classify(title), note=desc))
+        items.append(Item("贴吧", "cn", rank, title, link,
+                          hot=hot, category=classify(title)))
     return _result("贴吧", items, url, "贴吧热议 JSON（topicList）；热度=讨论数")
 
 
@@ -732,15 +684,9 @@ def collect_hupu() -> SourceResult:
         replies_m = re.search(r'class="t-replies"[^>]*>\s*(\d+)\s*回复', block)
         lights = parse_number(lights_m.group(1)) if lights_m else None
         replies = parse_number(replies_m.group(1)) if replies_m else None
-        bits = []
-        if lights is not None:
-            bits.append("%d亮" % int(lights))
-        if replies is not None:
-            bits.append("%d回复" % int(replies))
         rank = len(items) + 1
-        items.append(Item("虎扑", "cn", "中国", rank, title, href,
-                          hot=lights, hot_text=" · ".join(bits), category=classify(title),
-                          likes=lights, comments=replies))
+        items.append(Item("虎扑", "cn", rank, title, href,
+                          hot=lights, category=classify(title), likes=lights, comments=replies))
         if len(items) >= 25:
             break
     if not items:
@@ -755,7 +701,7 @@ def collect_hupu() -> SourceResult:
             seen.add(href)
             if not href.startswith("http"):
                 href = "https://bbs.hupu.com" + (href if href.startswith("/") else "/" + href)
-            items.append(Item("虎扑", "cn", "中国", len(items) + 1, title, href, category=classify(title)))
+            items.append(Item("虎扑", "cn", len(items) + 1, title, href, category=classify(title)))
             if len(items) >= 25:
                 break
     return _result("虎扑", items, url, "步行街 div.t-info 列表（保序，含亮数/回复数）；无统一热度值，按页面顺序计")
@@ -781,7 +727,7 @@ COLLECTORS = {
 
 def collect_all() -> List[SourceResult]:
     def run(spec):
-        name, key, _region, _country, url, note = spec
+        name, key, url, note = spec
         try:
             result = COLLECTORS[key]()
             if not result.url:
@@ -1185,7 +1131,6 @@ def score_clusters(clusters: List[Cluster], prev_snapshot: Optional[Sequence[dic
     for cluster in clusters:
         items = cluster.items
         cluster.title = _representative_title(items)
-        cluster.member_titles = list(dict.fromkeys(it.title for it in items))
         categories = Counter(it.category for it in items if it.category)
         if categories:
             top_cat = items[0].category or ""
@@ -1210,11 +1155,6 @@ def score_clusters(clusters: List[Cluster], prev_snapshot: Optional[Sequence[dic
             cluster.region = "intl"
         else:
             cluster.region = "cn" if cn_n > 0 else "intl"
-        if cluster.region == "intl":
-            countries = Counter(it.country for it in items if it.region == "intl")
-            cluster.country = countries.most_common(1)[0][0] if countries else "全球"
-        else:
-            cluster.country = "中国"
 
         cluster.rel = max(it.rel for it in items)
         cross_reach = sum(PLATFORM_REACH_WEIGHT.get(p, 0.75) for p in cluster.platforms)
@@ -1235,7 +1175,6 @@ def score_clusters(clusters: List[Cluster], prev_snapshot: Optional[Sequence[dic
                 matches.append(row)
         prev = matches[-1] if matches else None
         if first_run:
-            cluster.growth_estimated = True
             growth = 0.55
             if any(("新进展" in lab or "新事件" in lab or "新上榜" in lab) for lab in cluster.labels):
                 growth += 0.15
@@ -1244,9 +1183,7 @@ def score_clusters(clusters: List[Cluster], prev_snapshot: Optional[Sequence[dic
             if len(items) >= 5:
                 growth += 0.05
             cluster.growth = min(0.90, growth)
-            cluster.is_new = True
         else:
-            cluster.growth_estimated = False
             if prev is None:
                 growth = 0.64
                 if len(items) >= 2:
@@ -1256,13 +1193,11 @@ def score_clusters(clusters: List[Cluster], prev_snapshot: Optional[Sequence[dic
                 if len(cluster.platforms) >= 3 or len(items) >= 5:
                     growth += 0.04
                 cluster.growth = min(0.82, growth)
-                cluster.is_new = True
             else:
                 delta = cluster.rel - float(prev.get("rel") or 0.0)
                 # 连续在榜奖励：2 天 +0.05，满 3 天 +0.10，缓解一次性新话题挤压
                 stay_bonus = min(0.10, 0.05 * max(0, len(matches) - 1))
                 cluster.growth = max(0.05, min(0.95, 0.5 + delta * 2.5 + stay_bonus))
-                cluster.is_new = False
 
         impact = CATEGORY_IMPACT.get(cluster.category, 0.58)
         if len(cluster.platforms) >= 3 and cluster.cross >= 0.60:
@@ -1271,29 +1206,6 @@ def score_clusters(clusters: List[Cluster], prev_snapshot: Optional[Sequence[dic
         raw = 0.30 * cluster.rel + 0.25 * cluster.growth + 0.20 * cluster.cross + 0.15 * cluster.engage + 0.10 * cluster.impact
         raw *= CATEGORY_SCORE_MULTIPLIER.get(cluster.category, 1.0)
         cluster.score = int(round(max(0.0, min(100.0, 100.0 * raw))))
-
-        if first_run:
-            if any("新进展" in lab for lab in cluster.labels):
-                cluster.trend = "↑ 新进展"
-            elif any(("新事件" in lab or "新上榜" in lab) for lab in cluster.labels):
-                cluster.trend = "★ 新上榜"
-            elif len(cluster.platforms) >= 3:
-                cluster.trend = "↑ 多平台扩散"
-            else:
-                cluster.trend = "→ 首日采样"
-        else:
-            if prev is None:
-                cluster.trend = "↑↑ 新上榜"
-            else:
-                delta = cluster.rel - float(prev.get("rel") or 0.0)
-                if delta > 0.08:
-                    cluster.trend = "↑↑ 升温"
-                elif delta > 0.02:
-                    cluster.trend = "↑ 上升"
-                elif delta < -0.08:
-                    cluster.trend = "↓ 回落"
-                else:
-                    cluster.trend = "→ 平稳"
 
 
 def _is_near_duplicate(cluster: Cluster, picked: Sequence[Cluster]) -> bool:
@@ -1638,10 +1550,8 @@ def translate_clusters(clusters: Sequence[Cluster], cache: Dict[str, str]) -> Di
     }
 
 
-def _display_segments(cluster: Cluster, translated: bool = True) -> Tuple[str, List[str]]:
+def _display_segments(cluster: Cluster) -> Tuple[str, List[str]]:
     title = cluster.title
-    if not translated:
-        return title, []
     parts = []
     if not _has_cjk(title):
         note = _topic_note(title)
@@ -1667,8 +1577,8 @@ def _display_segments(cluster: Cluster, translated: bool = True) -> Tuple[str, L
     return title, parts
 
 
-def display_title(cluster: Cluster, translated: bool = True) -> str:
-    title, parts = _display_segments(cluster, translated)
+def display_title(cluster: Cluster) -> str:
+    title, parts = _display_segments(cluster)
     if parts:
         return "%s（%s）" % (title, "；".join(parts))
     return title

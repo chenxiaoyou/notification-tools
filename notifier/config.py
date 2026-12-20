@@ -73,10 +73,6 @@ def now_beijing() -> datetime:
     return datetime.now(BEIJING)
 
 
-def today_beijing() -> str:
-    return now_beijing().strftime("%Y-%m-%d")
-
-
 def md_escape(text: str) -> str:
     """飞书卡片 markdown 里需要转义的字符。"""
     table = str.maketrans(

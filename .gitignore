@@ -1,6 +1,5 @@
 .env
 .state.json
-.state.json.tmp
 .state.json.*.tmp
 .state.json.corrupt
 .state.json.lock

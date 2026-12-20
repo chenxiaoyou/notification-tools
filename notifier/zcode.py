@@ -532,8 +532,6 @@ def _run(dry_run: bool = False, force: bool = False) -> int:
     # 第一次看到时把它存进状态，之后即使不在列表里也继续提醒。
     stored = zcode_state.get("evergreen_offer")
     if daily_enabled and stored and not any(offer.evergreen for offer in offers):
-        if stored.get("id") in IGNORED_TWEET_IDS:
-            stored = None
         try:
             stored_offer = parse_offer(stored, now)
         except (KeyError, TypeError, ValueError):

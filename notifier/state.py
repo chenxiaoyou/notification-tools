@@ -19,7 +19,7 @@ STATE_FILE = PROJECT_ROOT / ".state.json"
 
 @contextlib.contextmanager
 def locked():
-    """串行化多个任务对 .state.json 的读改写（10:00 的 zcode/codex 可能同时启动）。"""
+    """串行化多个任务对 .state.json 的读改写，避免同时启动时互相覆盖。"""
     lock_path = STATE_FILE.with_name(STATE_FILE.name + ".lock")
     handle = open(lock_path, "w")
     try:
