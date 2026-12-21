@@ -1,22 +1,144 @@
-"""每天的学习提醒：8:00、13:00、20:00 开场励志语录，24:00 今日总结与明日计划。"""
+"""每天的日程提醒：按时间块推送开始提醒，0:00 提醒收尾、睡觉与明天安排。"""
 
 from __future__ import annotations
 
 import random
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Optional, Tuple
 
 from . import feishu, state
 from .config import BEIJING, WEEKDAYS, md_escape, now_beijing
 
-# 学习时段 -> 卡片上的叫法。cron 整点触发，按小时匹配即可；手动在其他时间跑就不带时段。
-SESSIONS = {
-    8: ("上午", "8:00–12:00"),
-    13: ("下午", "13:00–17:30"),
-    20: ("晚上", "20:00–24:00"),
-}
-# 收尾卡片上列出明天的学习时段，排计划时照着填
-TOMORROW_SLOTS = "明天学习时段 %s" % " · ".join(slot for _, slot in SESSIONS.values())
+
+@dataclass(frozen=True)
+class Slot:
+    start: Tuple[int, int]
+    end: Tuple[int, int]
+    name: str
+    titles: Tuple[str, ...]
+    tips: Tuple[str, ...]
+    templates: Tuple[str, ...]
+    lines: Tuple[str, ...]
+    quote: bool = False
+
+    @property
+    def period(self) -> str:
+        return "%d:%02d–%d:%02d" % (self.start + self.end)
+
+
+# 随机打气语：给每个时段添一点趣味和劲头，尽量不连续重复。
+FOCUS_LINES = (
+    "💪 先动起来，状态会跟上。",
+    "🎯 完成比完美重要，先开个头。",
+    "⏱️ 专注一小会儿，胜过焦虑一整天。",
+    "🌱 慢一点没关系，别停下来就好。",
+    "🍀 今天也要把时间花在刀刃上。",
+    "🔥 稳住节奏，一件一件来。",
+    "😎 你现在做的，都是在给未来的自己铺路。",
+    "🎉 每完成一件小事，都值得给自己鼓个掌。",
+)
+REST_LINES = (
+    "🍽️ 干饭不积极，思想有问题，先去吃好。",
+    "😋 天大地大，吃饭最大。",
+    "🛋️ 会休息的人，才会工作。",
+    "🔋 先给自己充个电，回来继续发光。",
+    "🚶 离开屏幕走两步，灵感可能就在路上。",
+    "😌 歇一会儿不是偷懒，是为了跑得更远。",
+    "🥳 辛苦啦，这顿饭请吃得理直气壮一点。",
+)
+SLEEP_LINES = (
+    "🌙 今天没做完的，留给明天的自己；现在先把自己关机充电。",
+    "😴 熬夜不会让任务变少，只会让明天的自己更困。",
+    "🛏️ 早睡是明天高效的第一行代码。",
+    "💤 别卷了，梦里什么都有，明天再战。",
+    "⭐ 今天辛苦了，好好睡一觉，明天继续闪闪发光。",
+    "🤖 Agent 都下班了，你也该休息了。",
+)
+
+# 每天的时间块。cron 在各块开始时刻运行 `remind start`；0:00–7:00 睡觉由 0:00 的收尾卡片提醒。
+# 标题、提示语、打气语和配色都是随机选的 (文案尽量避开上一次)，让每天同一时段有点新鲜感。
+DAY_SLOTS = (
+    Slot(
+        start=(8, 0), end=(12, 0), name="Agent", quote=True,
+        titles=("🤖 Agent 时间到", "🤖 上午场，让 Agent 动起来", "☕ 上午 Agent 开工", "🤖 给 Agent 派活了"),
+        tips=(
+            "☕ 先列清楚今天要交给 Agent 的任务，拆小一点，剩下的交给它跑。",
+            "📝 给 Agent 派活前，先花两分钟把目标和验收标准写清楚。",
+            "🚀 挑一件最值得自动化的事，让 Agent 先跑起来。",
+        ),
+        templates=("orange", "yellow"),
+        lines=FOCUS_LINES,
+    ),
+    Slot(
+        start=(12, 0), end=(13, 0), name="午餐午休",
+        titles=("🍱 午餐午休", "🍱 干饭时间到", "😋 先吃饭，再午休", "🥢 午饭 + 充电时间"),
+        tips=(
+            "放下手头的事，先去吃饭、午休一会儿；13:00 回来继续 Agent。",
+            "离开屏幕，好好吃顿饭、眯一会儿，13:00 满电回来。",
+            "先去干饭，再午休一小会儿；13:00 Agent 继续开工。",
+        ),
+        templates=("green", "turquoise"),
+        lines=REST_LINES,
+    ),
+    Slot(
+        start=(13, 0), end=(17, 30), name="Agent", quote=True,
+        titles=("🤖 Agent 时间到", "🤖 下午场，继续指挥 Agent", "🚀 下午 Agent 开工", "💻 Agent 下午场"),
+        tips=(
+            "🚀 下午继续推进 Agent 任务，先挑最要紧的一件，你负责拍板和验收。",
+            "🎯 挑一件最要紧的任务丢给 Agent，盯住关键节点就好。",
+            "🔍 先看看上午 Agent 的产出，再安排下午的活。",
+        ),
+        templates=("orange", "yellow"),
+        lines=FOCUS_LINES,
+    ),
+    Slot(
+        start=(17, 30), end=(19, 0), name="晚餐晚休",
+        titles=("🍜 晚餐晚休", "🍜 干饭 + 散步时间", "🌆 收工，先吃晚饭", "🥗 晚饭时间到"),
+        tips=(
+            "去吃晚饭、散散步，休息一下；20:00 开始专业课。",
+            "收一收今天的 Agent 活，去吃饭、走走；20:00 专业课见。",
+            "先吃晚饭、放松一下；20:00 回来上专业课。",
+        ),
+        templates=("green", "turquoise"),
+        lines=REST_LINES,
+    ),
+    Slot(
+        start=(20, 0), end=(24, 0), name="专业课", quote=True,
+        titles=("📚 专业课时间到", "📚 今晚，拿下专业课", "✍️ 专业课开工", "🧠 晚上场：专业课"),
+        tips=(
+            "✍️ 把手机放远一点，先专注 25 分钟，状态会自己跟上来。",
+            "📖 先翻开专业课资料，学 25 分钟再说。",
+            "🧠 今晚啃下一个知识点，就算赢。",
+        ),
+        templates=("orange", "yellow"),
+        lines=FOCUS_LINES,
+    ),
+)
+SLEEP_SLOT = Slot(
+    start=(0, 0), end=(7, 0), name="睡觉",
+    titles=("💤 该睡觉了 · 今日收尾", "🌙 收工睡觉，明天再战", "🛏️ 关灯，今天到此为止", "😴 睡前收个尾，然后好梦"),
+    tips=(
+        "回顾今天做了什么、哪里卡住，再写下明天要做什么、从哪开始。写完就睡，晚安。",
+        "花两分钟做完今天的总结和明天的计划，然后关灯睡觉。",
+        "写下明天最重要的三件事，剩下的交给明天的自己。",
+    ),
+    templates=("blue", "indigo", "violet"),
+    lines=SLEEP_LINES,
+)
+ALL_SLOTS = DAY_SLOTS + (SLEEP_SLOT,)
+# 手动在非时段运行 start 时用：不猜时段，只发一张通用的专注提醒。
+GENERIC_SLOT = Slot(
+    start=(0, 0), end=(0, 0), name="", quote=True,
+    titles=("🎯 专注时间到", "🎯 先干 25 分钟", "✨ 来，开个头"),
+    tips=(
+        "先坐下专注 25 分钟，状态会自己跟上来。",
+        "别想太多，先做 25 分钟。",
+        "挑最小的一步，现在就开始。",
+    ),
+    templates=("orange", "wathet"),
+    lines=FOCUS_LINES,
+)
 
 # 内置励志语录，不依赖网络；出处只写有把握的。
 QUOTES = [
@@ -64,61 +186,121 @@ QUOTES = [
     ("世界上只有一种真正的英雄主义，那就是在认清生活的真相之后依然热爱生活。", "罗曼·罗兰"),
 ]
 
-START_TIP = "学习时间到了，先坐下学 25 分钟，状态会自己跟上来。"
-END_TIP = "回顾今天学了什么、哪里卡住，再写下明天要学什么、从哪开始。"
-
 
 def pick(last_index: Optional[int] = None) -> int:
     """随机挑一条语录，避开上一条。"""
     return random.choice([i for i in range(len(QUOTES)) if i != last_index])
 
 
+def pick_line(lines, last=None) -> str:
+    """从一组文案里随机挑一条，尽量避开上一次。"""
+    choices = [line for line in lines if line != last]
+    return random.choice(choices or list(lines))
+
+
+@dataclass(frozen=True)
+class Flavor:
+    title: str
+    tip: str
+    cheer: str
+    template: str
+
+
+def choose_flavor(slot: Slot, record: dict) -> Flavor:
+    """为一个时段随机选标题、提示语、打气语和配色，并避开上一次的文案。"""
+    return Flavor(
+        title=pick_line(slot.titles, record.get("last_title")),
+        tip=pick_line(slot.tips, record.get("last_tip")),
+        cheer=pick_line(slot.lines, record.get("last_cheer")),
+        template=random.choice(slot.templates),
+    )
+
+
+def slot_at(now: datetime) -> Optional[Slot]:
+    """按开始时刻（时:分）找当前时间块；不在任何开始时刻就返回 None。"""
+    key = (now.hour, now.minute)
+    return next((slot for slot in DAY_SLOTS if slot.start == key), None)
+
+
 def _date_text(now: datetime) -> str:
     return "%s 周%s" % (now.strftime("%Y-%m-%d"), WEEKDAYS[now.weekday()])
 
 
-def build_start(now: datetime, index: int):
-    """开场卡片：本次学习时段、随机励志语录。"""
-    quote, author = QUOTES[index]
+def _tomorrow_schedule() -> str:
+    return "\n".join("· %s %s" % (slot.period, slot.name) for slot in ALL_SLOTS)
+
+
+def build_start(now: datetime, index: Optional[int], flavor: Optional[Flavor] = None):
+    """时段开始卡片：本次时间块、提示与随机打气语；Agent/专业课另附随机语录。"""
     date_text = _date_text(now)
-    session = SESSIONS.get(now.hour)
-    subtitle = "%s · %s %s" % (date_text, session[0], session[1]) if session else date_text
-    slot = "本次学习时段 %s" % session[1] if session else ""
-    elements = [feishu.md(slot)] if slot else []
-    elements += [
+    slot = slot_at(now)
+    if slot:
+        flavor = flavor or choose_flavor(slot, {})
+        subtitle = "%s · %s" % (date_text, slot.period)
+        slot_line = "本次时段：%s %s" % (slot.period, slot.name)
+        elements = [feishu.md(slot_line)]
+        lines = ["%s（%s）" % (flavor.title, subtitle), slot_line]
+        if slot.quote:
+            quote, author = QUOTES[0 if index is None else index]
+            elements += [
+                feishu.md("**「%s」**" % md_escape(quote)),
+                feishu.md("—— %s" % md_escape(author)),
+                feishu.md(flavor.cheer),
+                feishu.note(flavor.tip),
+            ]
+            lines += ["「%s」" % quote, "—— %s" % author, flavor.cheer, flavor.tip]
+        else:
+            elements += [feishu.md(flavor.tip), feishu.note(flavor.cheer)]
+            lines += [flavor.tip, flavor.cheer]
+        card = feishu.make_card(flavor.title, subtitle, flavor.template, elements)
+        return card, "\n".join(lines), subtitle
+
+    # 手动在其他时间运行：不猜时段，给一张通用的专注提醒
+    flavor = flavor or choose_flavor(GENERIC_SLOT, {})
+    quote, author = QUOTES[0 if index is None else index]
+    elements = [
         feishu.md("**「%s」**" % md_escape(quote)),
         feishu.md("—— %s" % md_escape(author)),
-        feishu.note(START_TIP),
+        feishu.md(flavor.cheer),
+        feishu.note(flavor.tip),
     ]
-    card = feishu.make_card("学习时间到", subtitle, "orange", elements)
-    lines = ["学习时间到（%s）" % subtitle]
-    if slot:
-        lines.append(slot)
-    lines += ["「%s」" % quote, "—— %s" % author, START_TIP]
-    fallback = "\n".join(lines)
-    return card, fallback, subtitle
+    card = feishu.make_card(flavor.title, date_text, flavor.template, elements)
+    fallback = "\n".join([
+        "%s（%s）" % (flavor.title, date_text),
+        "「%s」" % quote,
+        "—— %s" % author,
+        flavor.cheer,
+        flavor.tip,
+    ])
+    return card, fallback, date_text
 
 
-def build_end(now: datetime):
-    """收尾卡片：今日总结、明日计划、明天的学习时段。"""
+def build_end(now: datetime, flavor: Optional[Flavor] = None):
+    """0:00 收尾卡片：今日总结、明日计划、明天全天安排与随机晚安语。"""
     # cron 的 24:00 是次日 0 点触发，算作刚结束的那一天
     day = now - timedelta(days=1) if now.hour == 0 else now
     date_text = _date_text(day)
+    subtitle = "%s · %s" % (date_text, SLEEP_SLOT.period)
+    schedule = _tomorrow_schedule()
+    flavor = flavor or choose_flavor(SLEEP_SLOT, {})
     elements = [
         feishu.md("**今天的收尾两件事**"),
         feishu.md("☐ 做今天的总结\n☐ 制定明天的计划"),
-        feishu.md(TOMORROW_SLOTS),
-        feishu.note(END_TIP),
+        feishu.md("**明天安排**\n" + schedule),
+        feishu.md(flavor.cheer),
+        feishu.note(flavor.tip),
     ]
-    card = feishu.make_card("24:00 今日总结与明日计划", date_text, "blue", elements)
-    fallback = (
-        "24:00 今日总结与明日计划（%s）\n"
-        "1. 做今天的总结\n"
-        "2. 制定明天的计划\n"
-        "%s\n"
-        "%s" % (date_text, TOMORROW_SLOTS, END_TIP)
-    )
-    return card, fallback, date_text
+    card = feishu.make_card(flavor.title, subtitle, flavor.template, elements)
+    fallback = "\n".join([
+        "%s（%s）" % (flavor.title, subtitle),
+        "1. 做今天的总结",
+        "2. 制定明天的计划",
+        "明天安排：",
+        schedule,
+        flavor.cheer,
+        flavor.tip,
+    ])
+    return card, fallback, subtitle
 
 
 def _recently_sent(record, now: datetime, mode: str) -> bool:
@@ -149,10 +331,15 @@ def _run(dry_run: bool = False, force: bool = False, mode: str = "end") -> int:
         return 0
     index = None
     if mode == "start":
-        index = pick(record.get("last_index"))
-        card, fallback, subtitle = build_start(now, index)
+        slot = slot_at(now)
+        target = slot or GENERIC_SLOT
+        if target.quote:
+            index = pick(record.get("last_index"))
+        flavor = choose_flavor(target, record)
+        card, fallback, subtitle = build_start(now, index, flavor)
     else:
-        card, fallback, subtitle = build_end(now)
+        flavor = choose_flavor(SLEEP_SLOT, record)
+        card, fallback, subtitle = build_end(now, flavor)
     if dry_run:
         print("[dry-run] 将发送：")
         print(fallback)
@@ -162,7 +349,10 @@ def _run(dry_run: bool = False, force: bool = False, mode: str = "end") -> int:
     record["last_mode"] = mode
     if index is not None:
         record["last_index"] = index
+    record["last_cheer"] = flavor.cheer
+    record["last_title"] = flavor.title
+    record["last_tip"] = flavor.tip
     st["reminder"] = record
     state.save(st)
-    print("Reminder：已发送 %s 的学习%s提醒。" % (subtitle, "开场" if mode == "start" else "收尾"))
+    print("Reminder：已发送 %s 的提醒。" % subtitle)
     return 0

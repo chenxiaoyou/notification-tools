@@ -9,6 +9,7 @@ from unittest.mock import patch
 from notifier import reminder as r
 
 MORNING = datetime.datetime(2026, 12, 20, 8, 0, tzinfo=r.BEIJING)
+NOON = datetime.datetime(2026, 12, 20, 12, 0, tzinfo=r.BEIJING)
 NIGHT = datetime.datetime(2026, 12, 20, 23, 0, tzinfo=r.BEIJING)
 
 
@@ -17,51 +18,111 @@ def card_texts(card):
     return [element["content"] for element in card["body"]["elements"]]
 
 
+def at(hour, minute=0):
+    return MORNING.replace(hour=hour, minute=minute)
+
+
 class TestStartCard(unittest.TestCase):
     def test_pick_avoids_last_index(self):
         for last in range(len(r.QUOTES)):
             self.assertNotEqual(r.pick(last), last)
         self.assertIn(r.pick(None), range(len(r.QUOTES)))
 
-    def test_build_start_shows_quote_and_session(self):
+    def test_pick_line_avoids_last(self):
+        self.assertNotEqual(r.pick_line(("a", "b"), "a"), "a")
+        self.assertEqual(r.pick_line(("only",), "only"), "only")
+
+    def test_focus_slot_shows_slot_quote_cheer_and_tip(self):
         index = r.pick(0)
         quote, author = r.QUOTES[index]
         card, fallback, subtitle = r.build_start(MORNING, index)
-        self.assertEqual(subtitle, "2026-12-20 周日 · 上午 8:00–12:00")
+        self.assertEqual(subtitle, "2026-12-20 周日 · 8:00–12:00")
+        slot = r.DAY_SLOTS[0]
+        self.assertIn(card["header"]["title"]["content"], slot.titles)
         self.assertEqual(card["header"]["subtitle"]["content"], subtitle)
+        self.assertIn("本次时段：8:00–12:00 Agent", card_texts(card))
+        self.assertIn("本次时段：8:00–12:00 Agent", fallback)
         self.assertIn("「%s」" % quote, fallback)
         self.assertIn(author, fallback)
+        self.assertTrue(any(tip in fallback for tip in slot.tips))
+        cheer = next(line for line in slot.lines if line in fallback)
+        self.assertIn(cheer, card_texts(card))
+        self.assertIn(card["header"]["template"], slot.templates)
 
-    def test_build_start_states_slot_for_every_session(self):
-        for hour, (_, slot) in r.SESSIONS.items():
-            card, fallback, _ = r.build_start(MORNING.replace(hour=hour), 0)
-            self.assertIn("本次学习时段 %s" % slot, card_texts(card))
-            self.assertIn("本次学习时段 %s" % slot, fallback)
+    def test_every_start_slot_states_its_own_slot(self):
+        for slot in r.DAY_SLOTS:
+            card, fallback, subtitle = r.build_start(at(*slot.start), 0)
+            line = "本次时段：%s %s" % (slot.period, slot.name)
+            self.assertIn(card["header"]["title"]["content"], slot.titles)
+            self.assertEqual(card["header"]["subtitle"]["content"], subtitle)
+            self.assertEqual(subtitle, "2026-12-20 周日 · %s" % slot.period)
+            self.assertIn(line, card_texts(card))
+            self.assertIn(line, fallback)
+            self.assertTrue(any(tip in fallback for tip in slot.tips))
+            self.assertTrue(any(cheer in fallback for cheer in slot.lines))
+
+    def test_rest_slots_remind_rest_without_quote(self):
+        for slot in (s for s in r.DAY_SLOTS if not s.quote):
+            card, fallback, _ = r.build_start(at(*slot.start), 0)
+            texts = card_texts(card)
+            self.assertEqual(texts[0], "本次时段：%s %s" % (slot.period, slot.name))
+            self.assertIn(texts[1], slot.tips)
+            cheer = next(line for line in slot.lines if line in fallback)
+            self.assertIn("<font color='grey'>%s</font>" % cheer, texts)
+            self.assertNotIn("「", fallback)
+            self.assertIn(card["header"]["template"], slot.templates)
+
+    def test_slots_match_exact_start_minute(self):
+        self.assertEqual(r.slot_at(at(17, 30)).name, "晚餐晚休")
+        self.assertIsNone(r.slot_at(at(17, 0)))
+        self.assertIsNone(r.slot_at(at(12, 30)))
 
     def test_build_start_outside_session_has_no_session(self):
-        card, fallback, subtitle = r.build_start(MORNING.replace(hour=15), 0)
+        card, fallback, subtitle = r.build_start(at(15), 0)
         self.assertEqual(subtitle, "2026-12-20 周日")
-        self.assertNotIn("本次学习时段", fallback)
-        self.assertNotIn("本次学习时段", "\n".join(card_texts(card)))
+        self.assertIn(card["header"]["title"]["content"], r.GENERIC_SLOT.titles)
+        self.assertNotIn("本次时段", fallback)
+        self.assertNotIn("本次时段", "\n".join(card_texts(card)))
 
-    def test_build_end_lists_summary_and_plan(self):
+    def test_build_end_lists_summary_plan_sleep_and_tomorrow_schedule(self):
         card, fallback, subtitle = r.build_end(NIGHT)
-        self.assertEqual(subtitle, "2026-12-20 周日")
+        self.assertEqual(subtitle, "2026-12-20 周日 · 0:00–7:00")
+        self.assertIn(card["header"]["title"]["content"], r.SLEEP_SLOT.titles)
+        self.assertEqual(card["header"]["subtitle"]["content"], subtitle)
         self.assertIn("做今天的总结", fallback)
         self.assertIn("制定明天的计划", fallback)
-        tomorrow = "明天学习时段 8:00–12:00 · 13:00–17:30 · 20:00–24:00"
-        self.assertIn(tomorrow, card_texts(card))
-        self.assertIn(tomorrow, fallback)
+        joined = "\n".join(card_texts(card))
+        for slot in r.ALL_SLOTS:
+            line = "· %s %s" % (slot.period, slot.name)
+            self.assertIn(line, fallback)
+            self.assertIn(line, joined)
+        cheer = next(line for line in r.SLEEP_LINES if line in fallback)
+        self.assertIn(cheer, joined)
+        self.assertTrue(any(tip in fallback for tip in r.SLEEP_SLOT.tips))
+        self.assertIn(card["header"]["template"], r.SLEEP_SLOT.templates)
 
     def test_build_end_at_midnight_belongs_to_previous_day(self):
         midnight = datetime.datetime(2026, 12, 21, 0, 0, tzinfo=r.BEIJING)
         card, fallback, subtitle = r.build_end(midnight)
-        self.assertEqual(subtitle, "2026-12-20 周日")
-        self.assertEqual(card["header"]["subtitle"]["content"], "2026-12-20 周日")
+        self.assertEqual(subtitle, "2026-12-20 周日 · 0:00–7:00")
+        self.assertEqual(card["header"]["subtitle"]["content"], "2026-12-20 周日 · 0:00–7:00")
         self.assertIn("2026-12-20 周日", fallback)
 
 
 class TestRun(unittest.TestCase):
+    def test_every_slot_start_time_sends_matching_card(self):
+        for slot in r.DAY_SLOTS:
+            with patch.object(r, "now_beijing", return_value=at(*slot.start)), \
+                 patch.object(r.state, "load", return_value={}), \
+                 patch.object(r.state, "save"), \
+                 patch.object(r.feishu, "send_card") as mock_send:
+                rc = r._run(dry_run=False, force=False, mode="start")
+            self.assertEqual(rc, 0)
+            mock_send.assert_called_once()
+            self.assertIn(
+                mock_send.call_args[0][0]["header"]["title"]["content"], slot.titles
+            )
+
     def test_start_sends_and_remembers_quote(self):
         st = {"reminder": {"last_index": 0}}
         with patch.object(r, "now_beijing", return_value=MORNING), \
@@ -76,6 +137,49 @@ class TestRun(unittest.TestCase):
         self.assertEqual(record["last_sent_at"], MORNING.isoformat())
         self.assertEqual(record["last_mode"], "start")
         self.assertNotEqual(record["last_index"], 0)
+        slot = r.DAY_SLOTS[0]
+        self.assertIn(record["last_cheer"], slot.lines)
+        self.assertIn(record["last_title"], slot.titles)
+        self.assertIn(record["last_tip"], slot.tips)
+
+    def test_start_avoids_repeating_last_choices(self):
+        slot = r.DAY_SLOTS[0]
+        st = {"reminder": {
+            "last_index": 0,
+            "last_cheer": slot.lines[0],
+            "last_title": slot.titles[0],
+            "last_tip": slot.tips[0],
+        }}
+        with patch.object(r, "now_beijing", return_value=MORNING), \
+             patch.object(r.state, "load", return_value=st), \
+             patch.object(r.state, "save") as mock_save, \
+             patch.object(r.feishu, "send_card"):
+            rc = r._run(dry_run=False, force=False, mode="start")
+        self.assertEqual(rc, 0)
+        record = mock_save.call_args[0][0]["reminder"]
+        self.assertIn(record["last_cheer"], slot.lines)
+        self.assertNotEqual(record["last_cheer"], slot.lines[0])
+        self.assertIn(record["last_title"], slot.titles)
+        self.assertNotEqual(record["last_title"], slot.titles[0])
+        self.assertIn(record["last_tip"], slot.tips)
+        self.assertNotEqual(record["last_tip"], slot.tips[0])
+
+    def test_rest_start_sends_without_consuming_quote(self):
+        st = {"reminder": {"last_index": 0}}
+        with patch.object(r, "now_beijing", return_value=NOON), \
+             patch.object(r.state, "load", return_value=st), \
+             patch.object(r.state, "save") as mock_save, \
+             patch.object(r.feishu, "send_card") as mock_send:
+            rc = r._run(dry_run=False, force=False, mode="start")
+        self.assertEqual(rc, 0)
+        mock_send.assert_called_once()
+        record = mock_save.call_args[0][0]["reminder"]
+        self.assertEqual(record["last_mode"], "start")
+        self.assertEqual(record["last_index"], 0)
+        lunch = r.DAY_SLOTS[1]
+        self.assertIn(record["last_cheer"], lunch.lines)
+        self.assertIn(record["last_title"], lunch.titles)
+        self.assertIn(record["last_tip"], lunch.tips)
 
     def test_end_sends_task_card_and_keeps_quote_index(self):
         st = {"reminder": {"last_index": 0}}
@@ -89,6 +193,9 @@ class TestRun(unittest.TestCase):
         record = mock_save.call_args[0][0]["reminder"]
         self.assertEqual(record["last_mode"], "end")
         self.assertEqual(record["last_index"], 0)
+        self.assertIn(record["last_cheer"], r.SLEEP_LINES)
+        self.assertIn(record["last_title"], r.SLEEP_SLOT.titles)
+        self.assertIn(record["last_tip"], r.SLEEP_SLOT.tips)
 
     def test_same_mode_within_ten_minutes_is_skipped(self):
         st = {"reminder": {"last_sent_at": "2026-12-20T07:55:00+08:00", "last_mode": "start"}}
