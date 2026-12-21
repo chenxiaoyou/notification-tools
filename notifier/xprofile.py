@@ -14,6 +14,10 @@ _FULLTEXT_RE = re.compile(r'"full_text":"((?:[^"\\]|\\.)*)"')
 _CREATED_RE = re.compile(r'"created_at_ms":(\d+)')
 _ENTRY_RE = re.compile(r'"entry_id":"tweet-(\d+)"')
 
+# X 的用户页现在常常只返回 JS 空壳，没有推文数据；优先用 FxTwitter 的公开
+# 时间线接口，失败时再退回解析 x.com 页面。
+FX_API = "https://api.fxtwitter.com/2/profile/%s/statuses?count=20"
+
 
 class _ScriptCollector(HTMLParser):
     def __init__(self):
@@ -87,13 +91,64 @@ def parse_tweets(html_text: str, handle: str) -> List[Dict]:
     return sorted(tweets.values(), key=lambda item: item["created_ms"], reverse=True)
 
 
+def parse_fxtwitter(payload: Dict, handle: str) -> List[Dict]:
+    """把 FxTwitter 的 /2/profile/<handle>/statuses 结果转成内部推文格式。"""
+    results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(results, list):
+        raise RuntimeError("FxTwitter 返回格式异常：缺少 results")
+    tweets = []
+    for item in results:
+        if not isinstance(item, dict):
+            continue
+        tweet_id = str(item.get("id") or "").strip()
+        created = item.get("created_timestamp")
+        if not tweet_id or created is None:
+            continue
+        try:
+            created_ms = int(created) * 1000
+        except (TypeError, ValueError):
+            continue
+        tweets.append({
+            "id": tweet_id,
+            "created_ms": created_ms,
+            "text": item.get("text") or "",
+            "url": item.get("url") or "https://x.com/%s/status/%s" % (handle, tweet_id),
+            "handle": handle,
+        })
+    if not tweets:
+        raise RuntimeError("FxTwitter 没有返回 @%s 的推文" % handle)
+    return sorted(tweets, key=lambda item: item["created_ms"], reverse=True)
+
+
 def fetch_profile_tweets(handle: str, proxy: Optional[str] = None) -> List[Dict]:
     """读取一个 X 账号最近几条推文；proxy 为空时自动探测本机代理。"""
     proxy = proxy if proxy is not None else detect_proxy()
-    html_text = fetch_text(
-        "https://x.com/%s" % handle,
-        proxy=proxy,
-        headers={"Accept-Language": "en-US,en;q=0.9"},
-        timeout=40,
-    )
-    return parse_tweets(html_text, handle)
+    try:
+        raw = fetch_text(
+            FX_API % handle,
+            proxy=proxy,
+            headers={"Accept": "application/json"},
+            timeout=30,
+            retries=4,
+        )
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            raise RuntimeError("FxTwitter 返回了无法解析的 JSON") from None
+        if payload.get("code", 200) != 200:
+            raise RuntimeError("FxTwitter 返回错误：code=%s" % payload.get("code"))
+        return parse_fxtwitter(payload, handle)
+    except (RuntimeError, ValueError) as api_error:
+        try:
+            html_text = fetch_text(
+                "https://x.com/%s" % handle,
+                proxy=proxy,
+                headers={"Accept-Language": "en-US,en;q=0.9"},
+                timeout=25,
+                retries=1,
+            )
+            return parse_tweets(html_text, handle)
+        except (RuntimeError, ValueError) as web_error:
+            raise RuntimeError(
+                "FxTwitter 接口失败：%s；X 页面解析也失败：%s" % (api_error, web_error)
+            ) from None

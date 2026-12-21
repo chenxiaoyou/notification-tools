@@ -1,4 +1,4 @@
-"""检查 Codex 是否重置：直接读 Tibo（@thsottiaux）和 OpenAI（@OpenAI）的 X 推文。"""
+"""检查 Codex 是否重置：直接读 Tibo（@thsottiaux）的 X 推文。"""
 
 from __future__ import annotations
 
@@ -13,17 +13,12 @@ from .xprofile import fetch_profile_tweets
 
 ACCOUNTS = (
     ("thsottiaux", "Tibo · Codex 负责人"),
-    ("OpenAI", "OpenAI 官方"),
 )
 RESET_RE = re.compile(r"\breset(s|ting)?\b|banked reset|usage reset|quota reset|limit reset|重置", re.I)
 NEGATIVE_RE = re.compile(
     r"\bno reset\b|\bnot reset\b|\bwon'?t reset\b|\bwill not reset\b|"
     r"\bno plans? to reset\b|\bnot resetting\b|没有重置|不会重置|不重置|"
     r"password|e-?mail|2fa|two-factor|account recovery|api key",
-    re.I,
-)
-OPENAI_CONTEXT_RE = re.compile(
-    r"codex|chatgpt|usage|\blimits?\b|rate limit|quota|subscription|\bplus\b|\bpro\b",
     re.I,
 )
 KIND_LABELS = {
@@ -62,8 +57,6 @@ def is_relevant(handle: str, text: str) -> bool:
     if not RESET_RE.search(text):
         return False
     if NEGATIVE_RE.search(text):
-        return False
-    if handle.lower() == "openai" and not OPENAI_CONTEXT_RE.search(text):
         return False
     return True
 
@@ -168,7 +161,7 @@ def _signal_card(signal: Signal) -> Dict:
         feishu.md("**推文内容**\n" + md_escape(_excerpt(signal.text))),
         feishu.md(feishu.link(_link_label(signal), signal.url)),
         feishu.note(
-            "来源：Tibo（Codex 负责人）与 OpenAI 官方 X 账号 · "
+            "来源：Tibo（Codex 负责人）的 X 账号 · "
             "请以 Codex 设置页的实际用量为准。"
         ),
     ]
@@ -193,7 +186,7 @@ def _signal_fallback(signal: Signal) -> str:
 
 
 def _print_preview(signals: List[Signal]) -> None:
-    print("Codex 重置信号（@thsottiaux + @OpenAI）：")
+    print("Codex 重置信号（@thsottiaux）：")
     if not signals:
         print("  没有识别到重置相关推文。")
         return

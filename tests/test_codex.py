@@ -38,6 +38,20 @@ def run(state, signals, **kwargs):
     return rc, sent, saved[0] if saved else None
 
 
+class TestDetection(unittest.TestCase):
+    def test_back_to_100_percent_is_not_tracked(self):
+        text = "Back to 100%. What will you do this weekend?"
+        self.assertFalse(c.is_relevant("thsottiaux", text))
+
+    def test_scheduled_reset_still_classified_as_scheduled(self):
+        text = "OK fine. Reset landing tomorrow by 4pm PST."
+        self.assertTrue(c.is_relevant("thsottiaux", text))
+        self.assertEqual(c.classify(text), "scheduled")
+
+    def test_only_tracks_thsottiaux(self):
+        self.assertEqual([handle for handle, _ in c.ACCOUNTS], ["thsottiaux"])
+
+
 class TestRun(unittest.TestCase):
     def test_first_run_only_records_baseline(self):
         rc, sent, saved = run({}, [signal(1), signal(2), signal(3)])

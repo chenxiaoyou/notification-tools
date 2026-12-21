@@ -29,7 +29,7 @@ from notifier.feishu import FeishuError
 HELP = {
     "byr": "推送北邮人论坛十大热门话题",
     "zcode": "检查 @zcode_ai 是否有智谱鸡蛋可领",
-    "codex": "检查 @thsottiaux 和 @OpenAI 是否有 Codex 重置动态",
+    "codex": "检查 @thsottiaux 是否有 Codex 重置动态",
     "remind": "发送日程提醒：start 时段开始提醒，end 0:00 今日收尾与睡觉提醒（默认）",
     "hot": "生成并推送全球社媒热点日报",
     "daily": "依次推送 BYR 十大和全球热点日报（每天 11:00 的定时任务）",
