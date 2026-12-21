@@ -19,6 +19,12 @@ class FeishuError(RuntimeError):
     """飞书明确拒绝了消息，或者网络重试后仍失败。"""
 
 
+# 飞书整点高峰等场景会返回 11232 (frequency limited)，等几秒重试通常就能成功。
+# 卡片被限流时不应立刻降级成纯文本，否则群里会突然出现一条没有卡片样式的消息。
+RATE_LIMIT_CODES = {11232}
+RATE_LIMIT_DELAYS = (2, 5, 10, 15)
+
+
 def _sign(timestamp: str, secret: str) -> str:
     # 飞书规则：以 timestamp + "\n" + 密钥 为 key，对空串做 HmacSHA256，再 Base64
     digest = hmac.new(
@@ -53,7 +59,10 @@ def send_payload(
         body_payload["sign"] = _sign(timestamp, secret)
     body = json.dumps(body_payload, ensure_ascii=False).encode("utf-8")
     last = None
-    for attempt in range(1, retries + 1):
+    attempt = 0
+    rate_attempt = 0
+    while attempt < retries:
+        attempt += 1
         req = urllib.request.Request(
             webhook,
             data=body,
@@ -69,15 +78,25 @@ def send_payload(
                     _redact("飞书返回了无法解析的响应：%s" % raw[:300], webhook)
                 ) from None
             code = result.get("code", result.get("StatusCode", 0))
-            if code != 0:
-                raise FeishuError(
-                    _redact(
-                        "飞书拒绝了消息：%s"
-                        % json.dumps(result, ensure_ascii=False)[:500],
-                        webhook,
-                    )
+            if code == 0:
+                return
+            detail = _redact(
+                "飞书拒绝了消息：%s" % json.dumps(result, ensure_ascii=False)[:500],
+                webhook,
+            )
+            if code in RATE_LIMIT_CODES and rate_attempt < len(RATE_LIMIT_DELAYS):
+                delay = RATE_LIMIT_DELAYS[rate_attempt]
+                rate_attempt += 1
+                print(
+                    "飞书限流 (code %s)，%d 秒后重试 (%d/%d)"
+                    % (code, delay, rate_attempt, len(RATE_LIMIT_DELAYS)),
+                    file=sys.stderr,
                 )
-            return
+                time.sleep(delay)
+                last = detail
+                attempt -= 1  # 限流不占用网络失败的重试次数
+                continue
+            raise FeishuError(detail)
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "replace")[:500]
             raise FeishuError(
