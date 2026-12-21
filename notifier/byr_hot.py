@@ -171,27 +171,68 @@ def subtitle(now):
     return f"{now:%m-%d} 周{weekday} · {now:%H:%M} 推送"
 
 
+def _excerpt_repeats_title(title, excerpt):
+    """摘要只是重复标题 (忽略空白) 时不再占一行。"""
+    compact = lambda text: re.sub(r"\s+", "", text)
+    return bool(excerpt) and compact(excerpt) in compact(title)
+
+
 def topic_block(rank, item):
-    """一个话题一块: 带边框的容器里是「排名 | 加粗标题·回复数 + 灰色摘要 + 热评」。"""
+    """一个话题一块: 左列排名, 右列大号标题+回复数标签与摘要; 热评放浅灰底小框里。"""
     title = md_escape(item["title"])
     if item["link"]:
         title = f"[{title}]({item['link']})"
-    line = f"**{title}**"
+    title_line = f"**{title}**"
     if item["reply_count"]:
-        line += f" <font color='grey'>· {item['reply_count']} 回复</font>"
-    content = [{"tag": "markdown", "content": line}]
-    if item["excerpt"]:
+        title_line += f' <text_tag color="neutral">{item["reply_count"]} 回复</text_tag>'
+    content = [{
+        "tag": "markdown",
+        "content": title_line,
+        "text_size": "large",
+    }]
+    excerpt = item["excerpt"]
+    if excerpt and not _excerpt_repeats_title(item["title"], excerpt):
         content.append({
             "tag": "markdown",
-            "content": f"<font color='grey'>{md_escape(item['excerpt'])}</font>",
-            "text_size": "notation",
-        })
-    for likes, text in item["replies"]:
-        content.append({
-            "tag": "markdown",
-            "content": f"<font color='grey'>👍 {likes}</font>  {md_escape(text)}",
+            "content": f"<font color='grey'>{md_escape(excerpt)}</font>",
         })
     color = "orange" if rank <= HOT_RANKS else "grey"
+    elements = [{
+        "tag": "column_set",
+        "flex_mode": "none",
+        "horizontal_spacing": "8px",
+        "columns": [
+            {"tag": "column", "width": "28px", "elements": [{
+                "tag": "markdown",
+                "content": f"**<font color='{color}'>{rank}</font>**",
+                "text_size": "large",
+                "text_align": "center",
+            }]},
+            {"tag": "column", "width": "weighted", "weight": 1, "vertical_spacing": "4px",
+             "elements": content},
+        ],
+    }]
+    if item["replies"]:
+        replies = [{
+            "tag": "markdown",
+            "content": "<font color='grey'>热评</font>",
+            "text_size": "notation",
+        }]
+        for likes, text in item["replies"]:
+            replies.append({
+                "tag": "markdown",
+                "content": f"<font color='grey'>👍 {likes}</font>  {md_escape(text)}",
+            })
+        elements.append({
+            "tag": "interactive_container",
+            "width": "fill",
+            "background_style": "grey-50",
+            "corner_radius": "6px",
+            "padding": "8px 10px 8px 10px",
+            "margin": "0px 0px 0px 36px",  # 与标题文字左缘对齐: 28px 排名列 + 8px 列间距
+            "vertical_spacing": "4px",
+            "elements": replies,
+        })
     return {
         "tag": "interactive_container",
         "width": "fill",
@@ -199,19 +240,8 @@ def topic_block(rank, item):
         "border_color": "grey-300",
         "corner_radius": "8px",
         "padding": "12px 12px 12px 12px",
-        "elements": [{
-            "tag": "column_set",
-            "flex_mode": "none",
-            "columns": [
-                {"tag": "column", "width": "28px", "elements": [{
-                    "tag": "markdown",
-                    "content": f"**<font color='{color}'>{rank}</font>**",
-                    "text_align": "center",
-                }]},
-                {"tag": "column", "width": "weighted", "weight": 1, "vertical_spacing": "4px",
-                 "elements": content},
-            ],
-        }],
+        "vertical_spacing": "8px",
+        "elements": elements,
     }
 
 

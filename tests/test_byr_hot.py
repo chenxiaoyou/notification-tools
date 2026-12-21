@@ -90,5 +90,90 @@ class TestRun(unittest.TestCase):
         m["send"].assert_not_called()
 
 
+class TestCardStyle(unittest.TestCase):
+    def sample_items(self):
+        return [
+            {
+                "title": "测试话题",
+                "link": "https://bbs.byr.cn/article/PIE/100",
+                "excerpt": "这是摘要",
+                "replies": [(12, "第一条热评"), (3, "第二条热评")],
+                "reply_count": 25,
+            },
+            {
+                "title": "【重复标题】",
+                "link": "https://bbs.byr.cn/article/PIE/101",
+                "excerpt": "【重复标题】",
+                "replies": [],
+                "reply_count": 7,
+            },
+        ]
+
+    def test_title_excerpt_and_replies_are_layered(self):
+        card = b.build_card(self.sample_items(), ELEVEN)["card"]
+        first, second = card["body"]["elements"][:2]
+        title_col = first["elements"][0]["columns"][1]
+        title, excerpt = title_col["elements"]
+        self.assertEqual(title["text_size"], "large")
+        self.assertIn("测试话题", title["content"])
+        self.assertIn('<text_tag color="neutral">25 回复</text_tag>', title["content"])
+        self.assertNotIn("text_size", excerpt)  # 摘要用正常字号, 不再缩小成 notation
+        self.assertIn("这是摘要", excerpt["content"])
+        # 热评单独放在浅灰底小框里, 左缘与标题对齐
+        replies = first["elements"][1]
+        self.assertEqual(replies["tag"], "interactive_container")
+        self.assertEqual(replies["background_style"], "grey-50")
+        self.assertEqual(replies["margin"], "0px 0px 0px 36px")
+        self.assertEqual(replies["elements"][0]["content"], "<font color='grey'>热评</font>")
+        self.assertEqual(
+            [el["content"] for el in replies["elements"][1:]],
+            [
+                "<font color='grey'>👍 12</font>  第一条热评",
+                "<font color='grey'>👍 3</font>  第二条热评",
+            ],
+        )
+        # 没有热评就不建框; 摘要与标题重复时省略摘要
+        self.assertEqual(len(second["elements"]), 1)
+        self.assertEqual(len(second["elements"][0]["columns"][1]["elements"]), 1)
+
+    def test_top_three_ranks_highlighted_without_reply_boxes(self):
+        items = [
+            {
+                "title": "话题 %d" % rank,
+                "link": "https://bbs.byr.cn/article/PIE/%d" % rank,
+                "excerpt": "",
+                "replies": [],
+                "reply_count": None,
+            }
+            for rank in range(1, 11)
+        ]
+        blocks = b.build_card(items, ELEVEN)["card"]["body"]["elements"][:10]
+        ranks = [
+            block["elements"][0]["columns"][0]["elements"][0]["content"]
+            for block in blocks
+        ]
+        for rank in range(3):
+            self.assertIn("orange", ranks[rank])
+        for rank in range(3, 10):
+            self.assertIn("grey", ranks[rank])
+        self.assertTrue(all(len(block["elements"]) == 1 for block in blocks))
+
+    def test_worst_case_card_stays_under_feishu_limit(self):
+        items = [
+            {
+                "title": "测" * 80,
+                "link": "https://bbs.byr.cn/article/Talking/1234567890",
+                "excerpt": "摘" * b.EXCERPT_LEN,
+                "replies": [(9999, "评" * b.REPLY_LEN)] * b.MAX_REPLIES,
+                "reply_count": 99999,
+            }
+            for _ in range(10)
+        ]
+        size = len(
+            json.dumps(b.build_card(items, ELEVEN), ensure_ascii=False).encode("utf-8")
+        )
+        self.assertLess(size, 28000)
+
+
 if __name__ == "__main__":
     unittest.main()
