@@ -74,6 +74,8 @@ class TestStartCard(unittest.TestCase):
 
     def test_slots_match_exact_start_minute(self):
         self.assertEqual(r.slot_at(at(17, 30)).name, "晚餐晚休")
+        self.assertEqual(r.slot_at(at(19, 0)).name, "专业课")
+        self.assertIsNone(r.slot_at(at(20, 0)))
         self.assertIsNone(r.slot_at(at(17, 0)))
         self.assertIsNone(r.slot_at(at(12, 30)))
 

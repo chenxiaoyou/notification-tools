@@ -2,13 +2,13 @@
 # 用 crontab -e 粘贴以下内容；路径已经是当前项目目录。
 # ZCode 每周五 19:00 检查，有鸡蛋才通知；Codex 每天 10:00 与 18:00 检查，只有重置信息才通知。
 # BYR 十大与全球热点日报每天 11:00 由同一条任务 ./run.sh daily 依次推送。
-# 日程提醒：8:00、12:00、13:00、17:30、20:00 推送时段开始提醒，0:00 推送收尾与睡觉提醒。
+# 日程提醒：8:00、12:00、13:00、17:30、19:00 推送时段开始提醒，0:00 推送收尾与睡觉提醒。
 # 飞书在整点容易出现 11232 限流；cron 没有秒字段，用 sleep 19 把发送时间挪到第 19 秒，避开整点尖峰。
 
 0 11 * * * cd /Users/chenxiaoyou/pygo/notification-tools && sleep 19 && ./run.sh daily >> logs/daily.log 2>&1
 0 19 * * 5 cd /Users/chenxiaoyou/pygo/notification-tools && sleep 19 && ./run.sh zcode >> logs/zcode.log 2>&1
 0 10,18 * * * cd /Users/chenxiaoyou/pygo/notification-tools && sleep 19 && ./run.sh codex >> logs/codex.log 2>&1
-0 8,12,13,20 * * * cd /Users/chenxiaoyou/pygo/notification-tools && sleep 19 && ./run.sh remind start >> logs/remind.log 2>&1
+0 8,12,13,19 * * * cd /Users/chenxiaoyou/pygo/notification-tools && sleep 19 && ./run.sh remind start >> logs/remind.log 2>&1
 30 17 * * * cd /Users/chenxiaoyou/pygo/notification-tools && sleep 19 && ./run.sh remind start >> logs/remind.log 2>&1
 0 0 * * * cd /Users/chenxiaoyou/pygo/notification-tools && sleep 19 && ./run.sh remind >> logs/remind.log 2>&1
 
