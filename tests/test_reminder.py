@@ -72,19 +72,29 @@ class TestStartCard(unittest.TestCase):
             self.assertNotIn("「", fallback)
             self.assertIn(card["header"]["template"], slot.templates)
 
-    def test_slots_match_exact_start_minute(self):
+    def test_slot_at_returns_block_covering_now(self):
+        self.assertEqual(r.slot_at(at(8, 0)).name, "Agent")
+        self.assertEqual(r.slot_at(at(12, 30)).name, "午餐午休")
+        self.assertEqual(r.slot_at(at(17, 0)).name, "Agent")
         self.assertEqual(r.slot_at(at(17, 30)).name, "晚餐晚休")
         self.assertEqual(r.slot_at(at(19, 0)).name, "专业课")
-        self.assertIsNone(r.slot_at(at(20, 0)))
-        self.assertIsNone(r.slot_at(at(17, 0)))
-        self.assertIsNone(r.slot_at(at(12, 30)))
+        self.assertEqual(r.slot_at(at(20, 0)).name, "专业课")
+        self.assertEqual(r.slot_at(at(0, 30)).name, "睡觉")
+        self.assertIsNone(r.slot_at(at(7, 30)))
 
-    def test_build_start_outside_session_has_no_session(self):
-        card, fallback, subtitle = r.build_start(at(15), 0)
-        self.assertEqual(subtitle, "2026-12-20 周日")
+    def test_reminder_inside_study_block_states_period(self):
+        card, fallback, subtitle = r.build_start(at(20), 0)
+        self.assertEqual(subtitle, "2026-12-20 周日 · 19:00–24:00")
+        self.assertIn("本次时段：19:00–24:00 专业课", card_texts(card))
+        self.assertIn("本次时段：19:00–24:00 专业课", fallback)
+
+    def test_generic_reminder_in_gap_states_focus_period(self):
+        card, fallback, subtitle = r.build_start(at(7, 30), 0)
+        self.assertEqual(subtitle, "2026-12-20 周日 · 7:30–7:55")
         self.assertIn(card["header"]["title"]["content"], r.GENERIC_SLOT.titles)
-        self.assertNotIn("本次时段", fallback)
-        self.assertNotIn("本次时段", "\n".join(card_texts(card)))
+        self.assertEqual(card["header"]["subtitle"]["content"], subtitle)
+        self.assertIn("本次时段：7:30–7:55 专注 25 分钟", card_texts(card))
+        self.assertIn("本次时段：7:30–7:55 专注 25 分钟", fallback)
 
     def test_build_end_lists_summary_plan_sleep_and_tomorrow_schedule(self):
         card, fallback, subtitle = r.build_end(NIGHT)

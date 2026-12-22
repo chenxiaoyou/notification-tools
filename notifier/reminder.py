@@ -127,9 +127,10 @@ SLEEP_SLOT = Slot(
     lines=SLEEP_LINES,
 )
 ALL_SLOTS = DAY_SLOTS + (SLEEP_SLOT,)
-# 手动在非时段运行 start 时用：不猜时段，只发一张通用的专注提醒。
+# 不在任何固定时间块内（7:00–8:00）时用：发一张通用专注提醒，同样标明专注的时间段。
+GENERIC_MINUTES = 25
 GENERIC_SLOT = Slot(
-    start=(0, 0), end=(0, 0), name="", quote=True,
+    start=(0, 0), end=(0, 0), name="专注 %d 分钟" % GENERIC_MINUTES, quote=True,
     titles=("🎯 专注时间到", "🎯 先干 25 分钟", "✨ 来，开个头"),
     tips=(
         "先坐下专注 25 分钟，状态会自己跟上来。",
@@ -216,10 +217,17 @@ def choose_flavor(slot: Slot, record: dict) -> Flavor:
     )
 
 
+def _minutes(hm: Tuple[int, int]) -> int:
+    return hm[0] * 60 + hm[1]
+
+
 def slot_at(now: datetime) -> Optional[Slot]:
-    """按开始时刻（时:分）找当前时间块；不在任何开始时刻就返回 None。"""
-    key = (now.hour, now.minute)
-    return next((slot for slot in DAY_SLOTS if slot.start == key), None)
+    """找当前时刻所在的时间块（含开始、不含结束）；7:00–8:00 之外都在某个块里。"""
+    current = _minutes((now.hour, now.minute))
+    for slot in ALL_SLOTS:
+        if _minutes(slot.start) <= current < _minutes(slot.end):
+            return slot
+    return None
 
 
 def _date_text(now: datetime) -> str:
@@ -255,24 +263,32 @@ def build_start(now: datetime, index: Optional[int], flavor: Optional[Flavor] = 
         card = feishu.make_card(flavor.title, subtitle, flavor.template, elements)
         return card, "\n".join(lines), subtitle
 
-    # 手动在其他时间运行：不猜时段，给一张通用的专注提醒
+    # 落在 7:00–8:00 空档：给一张通用的专注提醒，同样带上本次专注的时间段
     flavor = flavor or choose_flavor(GENERIC_SLOT, {})
     quote, author = QUOTES[0 if index is None else index]
+    focus_end = now + timedelta(minutes=GENERIC_MINUTES)
+    period = "%d:%02d–%d:%02d" % (
+        now.hour, now.minute, focus_end.hour, focus_end.minute
+    )
+    slot_line = "本次时段：%s %s" % (period, GENERIC_SLOT.name)
+    subtitle = "%s · %s" % (date_text, period)
     elements = [
+        feishu.md(slot_line),
         feishu.md("**「%s」**" % md_escape(quote)),
         feishu.md("—— %s" % md_escape(author)),
         feishu.md(flavor.cheer),
         feishu.note(flavor.tip),
     ]
-    card = feishu.make_card(flavor.title, date_text, flavor.template, elements)
+    card = feishu.make_card(flavor.title, subtitle, flavor.template, elements)
     fallback = "\n".join([
-        "%s（%s）" % (flavor.title, date_text),
+        "%s（%s）" % (flavor.title, subtitle),
+        slot_line,
         "「%s」" % quote,
         "—— %s" % author,
         flavor.cheer,
         flavor.tip,
     ])
-    return card, fallback, date_text
+    return card, fallback, subtitle
 
 
 def build_end(now: datetime, flavor: Optional[Flavor] = None):
