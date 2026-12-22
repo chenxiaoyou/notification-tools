@@ -82,7 +82,7 @@ DAY_SLOTS = (
         lines=REST_LINES,
     ),
     Slot(
-        start=(13, 0), end=(17, 30), name="Agent", quote=True,
+        start=(13, 0), end=(18, 0), name="Agent", quote=True,
         titles=("🤖 Agent 时间到", "🤖 下午场，继续指挥 Agent", "🚀 下午 Agent 开工", "💻 Agent 下午场"),
         tips=(
             "🚀 下午继续推进 Agent 任务，先挑最要紧的一件，你负责拍板和验收。",
@@ -93,7 +93,7 @@ DAY_SLOTS = (
         lines=FOCUS_LINES,
     ),
     Slot(
-        start=(17, 30), end=(19, 0), name="晚餐晚休",
+        start=(18, 0), end=(19, 0), name="晚餐晚休",
         titles=("🍜 晚餐晚休", "🍜 干饭 + 散步时间", "🌆 收工，先吃晚饭", "🥗 晚饭时间到"),
         tips=(
             "去吃晚饭、散散步，休息一下；19:00 开始专业课。",
