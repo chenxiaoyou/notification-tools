@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List
 
 from . import feishu, state
@@ -15,6 +15,8 @@ ACCOUNTS = (
     ("thsottiaux", "Tibo · Codex 负责人"),
 )
 RESET_RE = re.compile(r"\breset(s|ting)?\b|banked reset|usage reset|quota reset|limit reset|重置", re.I)
+# 只看最近 24h 的推文，抓取中断恢复后也不把过期动态当成新消息推送。
+RECENT_WINDOW = timedelta(hours=24)
 NEGATIVE_RE = re.compile(
     r"\bno reset\b|\bnot reset\b|\bwon'?t reset\b|\bwill not reset\b|"
     r"\bno plans? to reset\b|\bnot resetting\b|没有重置|不会重置|不重置|"
@@ -210,7 +212,8 @@ def run(dry_run: bool = False, force: bool = False) -> int:
 
 def _run(dry_run: bool = False, force: bool = False) -> int:
     now = now_beijing()
-    signals = fetch_signals()
+    cutoff = now - RECENT_WINDOW
+    signals = [signal for signal in fetch_signals() if signal.created >= cutoff]
     _print_preview(signals)
 
     st = state.load()

@@ -79,5 +79,37 @@ class TestRun(unittest.TestCase):
         self.assertEqual(sent, [])
 
 
+class TestRecentWindow(unittest.TestCase):
+    def test_ignores_signal_older_than_24_hours(self):
+        state = {"codex": {"baseline_done": True, "seen_ids": []}}
+        old = signal(1)
+        old.created = NOW - datetime.timedelta(hours=24, seconds=1)
+        rc, sent, saved = run(state, [old])
+        self.assertEqual(sent, [])
+        self.assertNotIn("thsottiaux:1", saved["codex"]["seen_ids"])
+
+    def test_keeps_signal_at_24_hour_boundary(self):
+        state = {"codex": {"baseline_done": True, "seen_ids": []}}
+        edge = signal(1)
+        edge.created = NOW - datetime.timedelta(hours=24)
+        rc, sent, saved = run(state, [edge])
+        self.assertEqual(len(sent), 1)
+        self.assertIn("thsottiaux:1", saved["codex"]["seen_ids"])
+
+    def test_old_signal_is_ignored_even_with_force(self):
+        state = {"codex": {"baseline_done": True, "seen_ids": []}}
+        old = signal(25)
+        rc, sent, _ = run(state, [old], force=True)
+        self.assertEqual(sent, [])
+
+    def test_old_signal_does_not_block_newer_one(self):
+        state = {"codex": {"baseline_done": True, "seen_ids": []}}
+        old, new = signal(30), signal(2)
+        rc, sent, saved = run(state, [old, new])
+        self.assertEqual(len(sent), 1)
+        self.assertIn("thsottiaux:2", saved["codex"]["seen_ids"])
+        self.assertNotIn("thsottiaux:30", saved["codex"]["seen_ids"])
+
+
 if __name__ == "__main__":
     unittest.main()
