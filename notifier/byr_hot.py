@@ -213,14 +213,8 @@ def topic_block(rank, item):
     if item["replies"]:
         replies = [{
             "tag": "markdown",
-            "content": "<font color='grey'>热评</font>",
-            "text_size": "notation",
-        }]
-        for likes, text in item["replies"]:
-            replies.append({
-                "tag": "markdown",
-                "content": f"<font color='grey'>👍 {likes}</font>  {md_escape(text)}",
-            })
+            "content": f"<font color='grey'>👍 {likes}</font>  {md_escape(text)}",
+        } for likes, text in item["replies"]]
         elements.append({
             "tag": "interactive_container",
             "width": "fill",

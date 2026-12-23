@@ -119,14 +119,13 @@ class TestCardStyle(unittest.TestCase):
         self.assertIn('<text_tag color="neutral">25 回复</text_tag>', title["content"])
         self.assertNotIn("text_size", excerpt)  # 摘要用正常字号, 不再缩小成 notation
         self.assertIn("这是摘要", excerpt["content"])
-        # 热评单独放在浅灰底小框里, 左缘与标题对齐
+        # 热评直接放在浅灰底小框里, 不再加「热评」标题, 左缘与标题对齐
         replies = first["elements"][1]
         self.assertEqual(replies["tag"], "interactive_container")
         self.assertEqual(replies["background_style"], "grey-50")
         self.assertEqual(replies["margin"], "0px 0px 0px 36px")
-        self.assertEqual(replies["elements"][0]["content"], "<font color='grey'>热评</font>")
         self.assertEqual(
-            [el["content"] for el in replies["elements"][1:]],
+            [el["content"] for el in replies["elements"]],
             [
                 "<font color='grey'>👍 12</font>  第一条热评",
                 "<font color='grey'>👍 3</font>  第二条热评",
