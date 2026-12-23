@@ -29,8 +29,8 @@ FEED_URL = "https://bbs.byr.cn/rss/topten"
 ARTICLE_API = "https://bbs.byr.cn/n/b/article/{board}/{aid}.json"
 UA = "byr-hot-feishu/1.0"
 EXCERPT_LEN = 20  # 摘要压到一行
-REPLY_LEN = 40
-MAX_REPLIES = 2  # 每条话题最多展示几条热评
+REPLY_LEN = 20
+MAX_REPLIES = 1  # 每条话题最多展示几条热评
 HOT_RANKS = 3  # 前几名的排名标橙
 FETCH_BUDGET = 45  # 逐篇取热评和回复数的总时限 (秒), 超时后剩下的话题不再取, 不拖累推送
 
@@ -213,13 +213,13 @@ def topic_block(rank, item):
         replies = [{
             "tag": "markdown",
             "content": f"<font color='grey'>👍 {likes}</font>  {md_escape(text)}",
-        } for likes, text in item["replies"]]
+        } for likes, text in item["replies"][:MAX_REPLIES]]
         elements.append({
             "tag": "interactive_container",
             "width": "fill",
             "background_style": "grey-50",
             "corner_radius": "6px",
-            "padding": "6px 8px 6px 8px",
+            "padding": "4px 6px 4px 6px",
             "margin": "0px 0px 0px 36px",  # 与标题文字左缘对齐: 28px 排名列 + 8px 列间距
             "vertical_spacing": "4px",
             "elements": replies,
@@ -230,8 +230,8 @@ def topic_block(rank, item):
         "has_border": True,
         "border_color": "grey-300",
         "corner_radius": "8px",
-        "padding": "8px 8px 8px 8px",
-        "vertical_spacing": "4px",
+        "padding": "6px 8px 6px 8px",
+        "vertical_spacing": "2px",
         "elements": elements,
     }
 
@@ -251,7 +251,7 @@ def build_card(items, now):
             "body": {
                 "direction": "vertical",
                 "padding": "12px 12px 20px 12px",
-                "vertical_spacing": "6px",
+                "vertical_spacing": "4px",
                 "elements": [
                     *[topic_block(i, it) for i, it in enumerate(items, 1)],
                 ],

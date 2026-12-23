@@ -133,10 +133,7 @@ class TestCardStyle(unittest.TestCase):
         self.assertEqual(replies["margin"], "0px 0px 0px 36px")
         self.assertEqual(
             [el["content"] for el in replies["elements"]],
-            [
-                "<font color='grey'>👍 12</font>  第一条热评",
-                "<font color='grey'>👍 3</font>  第二条热评",
-            ],
+            ["<font color='grey'>👍 12</font>  第一条热评"],  # 每条话题最多 1 条热评
         )
         # 摘要用正常字号
         second_content = second["elements"][0]["columns"][1]["elements"]
@@ -152,19 +149,19 @@ class TestCardStyle(unittest.TestCase):
     def test_compact_spacing_without_button_or_footer(self):
         card = b.build_card(self.sample_items(), ELEVEN)["card"]
         body = card["body"]
-        self.assertEqual(body["vertical_spacing"], "6px")
+        self.assertEqual(body["vertical_spacing"], "4px")
         blocks = body["elements"]
         self.assertEqual(len(blocks), len(self.sample_items()))
         self.assertTrue(all(el["tag"] == "interactive_container" for el in blocks))
         first = blocks[0]
-        self.assertEqual(first["padding"], "8px 8px 8px 8px")
-        self.assertEqual(first["vertical_spacing"], "4px")
-        self.assertEqual(first["elements"][1]["padding"], "6px 8px 6px 8px")
+        self.assertEqual(first["padding"], "6px 8px 6px 8px")
+        self.assertEqual(first["vertical_spacing"], "2px")
+        self.assertEqual(first["elements"][1]["padding"], "4px 6px 4px 6px")
 
     def test_limits_keep_content_compact(self):
         self.assertLessEqual(b.EXCERPT_LEN, 20)
-        self.assertLessEqual(b.REPLY_LEN, 40)
-        self.assertLessEqual(b.MAX_REPLIES, 2)
+        self.assertLessEqual(b.REPLY_LEN, 20)
+        self.assertLessEqual(b.MAX_REPLIES, 1)
 
     def test_top_three_ranks_highlighted_without_reply_boxes(self):
         items = [
