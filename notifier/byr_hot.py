@@ -178,7 +178,7 @@ def _excerpt_repeats_title(title, excerpt):
 
 
 def topic_block(rank, item):
-    """一个话题一块: 左列排名, 右列大号标题+回复数标签与摘要; 热评放浅灰底小框里。"""
+    """一个话题一块: 左列排名, 右列标题+回复数标签与摘要; 热评放浅灰底小框里。"""
     title = md_escape(item["title"])
     if item["link"]:
         title = f"[{title}]({item['link']})"
@@ -188,7 +188,6 @@ def topic_block(rank, item):
     content = [{
         "tag": "markdown",
         "content": title_line,
-        "text_size": "large",
     }]
     excerpt = item["excerpt"]
     if excerpt and not _excerpt_repeats_title(item["title"], excerpt):
@@ -205,7 +204,6 @@ def topic_block(rank, item):
             {"tag": "column", "width": "28px", "elements": [{
                 "tag": "markdown",
                 "content": f"**<font color='{color}'>{rank}</font>**",
-                "text_size": "large",
                 "text_align": "center",
             }]},
             {"tag": "column", "width": "weighted", "weight": 1, "vertical_spacing": "4px",

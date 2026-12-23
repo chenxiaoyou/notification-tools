@@ -114,7 +114,7 @@ class TestCardStyle(unittest.TestCase):
         first, second = card["body"]["elements"][:2]
         title_col = first["elements"][0]["columns"][1]
         title, excerpt = title_col["elements"]
-        self.assertEqual(title["text_size"], "large")
+        self.assertNotIn("text_size", title)  # 标题用正常字号, 避免卡片过长
         self.assertIn("测试话题", title["content"])
         self.assertIn('<text_tag color="neutral">25 回复</text_tag>', title["content"])
         self.assertNotIn("text_size", excerpt)  # 摘要用正常字号, 不再缩小成 notation
@@ -152,6 +152,10 @@ class TestCardStyle(unittest.TestCase):
             block["elements"][0]["columns"][0]["elements"][0]["content"]
             for block in blocks
         ]
+        self.assertTrue(all(
+            "text_size" not in block["elements"][0]["columns"][0]["elements"][0]
+            for block in blocks
+        ))
         for rank in range(3):
             self.assertIn("orange", ranks[rank])
         for rank in range(3, 10):
