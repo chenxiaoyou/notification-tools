@@ -8,6 +8,7 @@
     python3 notify.py codex [--dry-run] [--force]
     python3 notify.py remind [start|end] [--dry-run] [--force]
     python3 notify.py hot [--dry-run] [--force]
+    python3 notify.py groupdigest [--dry-run]
     python3 notify.py daily [--dry-run] [--force]
     python3 notify.py test [--dry-run]
 """
@@ -22,6 +23,7 @@ from notifier import byr_hot as byr_task
 from notifier import codex as codex_task
 from notifier import daily as daily_task
 from notifier import globalhot as hot_task
+from notifier import groupdigest as groupdigest_task
 from notifier import reminder as reminder_task
 from notifier import selftest as selftest_task
 from notifier import zcode as zcode_task
@@ -35,6 +37,7 @@ HELP = {
     "codex": "检查 @thsottiaux 是否有 Codex 重置动态",
     "remind": "发送日程提醒：start 时段开始提醒，end 0:00 今日收尾与睡觉提醒（默认）",
     "hot": "生成并推送全球社媒热点日报",
+    "groupdigest": "推送「coding plan」标签下四个飞书群的消息摘要（每天 12:00 定时）",
     "daily": "手动依次推送 BYR 十大和全球热点日报",
     "test": "发送一条飞书测试消息",
 }
@@ -42,7 +45,7 @@ HELP = {
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="个人飞书通知工具：BYR 十大、AIHOT 热点榜、智谱鸡蛋、Codex 重置、全球热点日报、日程提醒"
+        description="个人飞书通知工具：BYR 十大、AIHOT 热点榜、智谱鸡蛋、Codex 重置、全球热点日报、coding plan 日报、日程提醒"
     )
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_text in HELP.items():
@@ -87,6 +90,8 @@ def main(argv=None) -> int:
             return reminder_task.run(dry_run=args.dry_run, force=args.force, mode=args.session)
         if args.command == "hot":
             return hot_task.run(dry_run=args.dry_run, force=args.force)
+        if args.command == "groupdigest":
+            return groupdigest_task.run(dry_run=args.dry_run)
         if args.command == "daily":
             return daily_task.run(dry_run=args.dry_run, force=args.force)
         if args.command == "test":

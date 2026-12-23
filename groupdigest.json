@@ -1,0 +1,29 @@
+{
+  "feed_group_id": "ofg_931140a435f7fa6288549123b8122be6",
+  "groups": [
+    {
+      "name": "Kimi Code",
+      "title": "Kimi Code用户群 3️⃣",
+      "chat_id": "oc_069e03a8a67c0386cd7ca54f2c0b6904",
+      "official_senders": []
+    },
+    {
+      "name": "GLM Coding",
+      "title": "GLM Coding 用户交流群 4️⃣｜官方",
+      "chat_id": "oc_28174dc0169dacc06e3e4ccde302c2a2",
+      "official_senders": []
+    },
+    {
+      "name": "MiniMax",
+      "title": "MiniMax开放平台用户交流群4⃣️",
+      "chat_id": "oc_903578a714ddd8285d9619c0391fd193",
+      "official_senders": []
+    },
+    {
+      "name": "OpenCode",
+      "title": "OpenCode 交流群（3群）",
+      "chat_id": "oc_2be33de2e0560d10ff97e25851318c6b",
+      "official_senders": []
+    }
+  ]
+}
