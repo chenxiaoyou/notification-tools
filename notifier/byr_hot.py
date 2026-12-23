@@ -29,9 +29,9 @@ FEED_URL = "https://bbs.byr.cn/rss/topten"
 ARTICLE_API = "https://bbs.byr.cn/n/b/article/{board}/{aid}.json"
 FORUM_URL = "https://bbs.byr.cn/"
 UA = "byr-hot-feishu/1.0"
-EXCERPT_LEN = 60
-REPLY_LEN = 60
-MAX_REPLIES = 3  # 每条话题最多展示几条热评
+EXCERPT_LEN = 40
+REPLY_LEN = 40
+MAX_REPLIES = 2  # 每条话题最多展示几条热评
 HOT_RANKS = 3  # 前几名的排名标橙
 FETCH_BUDGET = 45  # 逐篇取热评和回复数的总时限 (秒), 超时后剩下的话题不再取, 不拖累推送
 
@@ -178,7 +178,7 @@ def _excerpt_repeats_title(title, excerpt):
 
 
 def topic_block(rank, item):
-    """一个话题一块: 左列排名, 右列标题+回复数标签与摘要; 热评放浅灰底小框里。"""
+    """一个话题一块: 左列排名, 右列标题+回复数标签, 无热评时才附摘要; 热评放浅灰底小框里。"""
     title = md_escape(item["title"])
     if item["link"]:
         title = f"[{title}]({item['link']})"
@@ -190,7 +190,7 @@ def topic_block(rank, item):
         "content": title_line,
     }]
     excerpt = item["excerpt"]
-    if excerpt and not _excerpt_repeats_title(item["title"], excerpt):
+    if excerpt and not item["replies"] and not _excerpt_repeats_title(item["title"], excerpt):
         content.append({
             "tag": "markdown",
             "content": f"<font color='grey'>{md_escape(excerpt)}</font>",
@@ -220,7 +220,7 @@ def topic_block(rank, item):
             "width": "fill",
             "background_style": "grey-50",
             "corner_radius": "6px",
-            "padding": "8px 10px 8px 10px",
+            "padding": "6px 8px 6px 8px",
             "margin": "0px 0px 0px 36px",  # 与标题文字左缘对齐: 28px 排名列 + 8px 列间距
             "vertical_spacing": "4px",
             "elements": replies,
@@ -231,8 +231,8 @@ def topic_block(rank, item):
         "has_border": True,
         "border_color": "grey-300",
         "corner_radius": "8px",
-        "padding": "12px 12px 12px 12px",
-        "vertical_spacing": "8px",
+        "padding": "8px 8px 8px 8px",
+        "vertical_spacing": "4px",
         "elements": elements,
     }
 
@@ -252,26 +252,12 @@ def build_card(items, now):
             "body": {
                 "direction": "vertical",
                 "padding": "12px 12px 20px 12px",
-                "vertical_spacing": "8px",
+                "vertical_spacing": "6px",
                 "elements": [
                     *[topic_block(i, it) for i, it in enumerate(items, 1)],
                     {
-                        "tag": "button",
-                        "text": {"tag": "plain_text", "content": "访问北邮人论坛"},
-                        "type": "default",
-                        "width": "fill",
-                        "margin": "4px 0px 0px 0px",
-                        "behaviors": [{
-                            "type": "open_url",
-                            "default_url": FORUM_URL,
-                            "pc_url": "",
-                            "ios_url": "",
-                            "android_url": "",
-                        }],
-                    },
-                    {
                         "tag": "markdown",
-                        "content": "<font color='grey'>数据来源 bbs.byr.cn · 每天 11:00 自动推送</font>",
+                        "content": f"[来源 bbs.byr.cn]({FORUM_URL}) · 每天 11:00",
                         "text_size": "notation",
                     },
                 ],

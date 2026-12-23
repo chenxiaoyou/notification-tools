@@ -101,24 +101,29 @@ class TestCardStyle(unittest.TestCase):
                 "reply_count": 25,
             },
             {
-                "title": "【重复标题】",
+                "title": "无热评话题",
                 "link": "https://bbs.byr.cn/article/PIE/101",
-                "excerpt": "【重复标题】",
+                "excerpt": "这是无热评摘要",
                 "replies": [],
                 "reply_count": 7,
+            },
+            {
+                "title": "【重复标题】",
+                "link": "https://bbs.byr.cn/article/PIE/102",
+                "excerpt": "【重复标题】",
+                "replies": [],
+                "reply_count": None,
             },
         ]
 
     def test_title_excerpt_and_replies_are_layered(self):
         card = b.build_card(self.sample_items(), ELEVEN)["card"]
-        first, second = card["body"]["elements"][:2]
+        first, second, third = card["body"]["elements"][:3]
         title_col = first["elements"][0]["columns"][1]
-        title, excerpt = title_col["elements"]
+        (title,) = title_col["elements"]  # 有热评时省掉摘要
         self.assertNotIn("text_size", title)  # 标题用正常字号, 避免卡片过长
         self.assertIn("测试话题", title["content"])
         self.assertIn('<text_tag color="neutral">25 回复</text_tag>', title["content"])
-        self.assertNotIn("text_size", excerpt)  # 摘要用正常字号, 不再缩小成 notation
-        self.assertIn("这是摘要", excerpt["content"])
         # 热评直接放在浅灰底小框里, 不再加「热评」标题, 左缘与标题对齐
         replies = first["elements"][1]
         self.assertEqual(replies["tag"], "interactive_container")
@@ -131,9 +136,35 @@ class TestCardStyle(unittest.TestCase):
                 "<font color='grey'>👍 3</font>  第二条热评",
             ],
         )
-        # 没有热评就不建框; 摘要与标题重复时省略摘要
+        # 没有热评时才显示摘要, 摘要用正常字号
+        second_content = second["elements"][0]["columns"][1]["elements"]
+        self.assertEqual(len(second_content), 2)
+        _, excerpt = second_content
+        self.assertNotIn("text_size", excerpt)
+        self.assertIn("这是无热评摘要", excerpt["content"])
         self.assertEqual(len(second["elements"]), 1)
-        self.assertEqual(len(second["elements"][0]["columns"][1]["elements"]), 1)
+        # 摘要与标题重复时也省略摘要
+        self.assertEqual(len(third["elements"]), 1)
+        self.assertEqual(len(third["elements"][0]["columns"][1]["elements"]), 1)
+
+    def test_compact_spacing_and_footer_link_without_button(self):
+        card = b.build_card(self.sample_items(), ELEVEN)["card"]
+        body = card["body"]
+        self.assertEqual(body["vertical_spacing"], "6px")
+        first = body["elements"][0]
+        self.assertEqual(first["padding"], "8px 8px 8px 8px")
+        self.assertEqual(first["vertical_spacing"], "4px")
+        self.assertEqual(first["elements"][1]["padding"], "6px 8px 6px 8px")
+        self.assertTrue(all(el["tag"] != "button" for el in body["elements"]))
+        footer = body["elements"][-1]
+        self.assertEqual(footer["tag"], "markdown")
+        self.assertIn("[来源 bbs.byr.cn](https://bbs.byr.cn/)", footer["content"])
+        self.assertEqual(footer["text_size"], "notation")
+
+    def test_limits_keep_content_compact(self):
+        self.assertLessEqual(b.EXCERPT_LEN, 40)
+        self.assertLessEqual(b.REPLY_LEN, 40)
+        self.assertLessEqual(b.MAX_REPLIES, 2)
 
     def test_top_three_ranks_highlighted_without_reply_boxes(self):
         items = [
