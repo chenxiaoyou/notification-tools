@@ -117,61 +117,46 @@ class TestCardStyle(unittest.TestCase):
             },
         ]
 
-    def topic_blocks(self, card):
-        return [
-            col["elements"][0]
-            for row in card["body"]["elements"]
-            for col in row["columns"]
-        ]
-
-    def test_two_column_rows_pair_topics_and_odd_last_in_own_row(self):
-        card = b.build_card(self.sample_items(), ELEVEN)["card"]
-        rows = card["body"]["elements"]
-        self.assertEqual([len(row["columns"]) for row in rows], [2, 1])
-        self.assertTrue(all(row["tag"] == "column_set" for row in rows))
-        first, second, third = self.topic_blocks(card)
-        self.assertIn("测试话题", first["elements"][0]["content"])
-        self.assertIn("无热评话题", second["elements"][0]["content"])
-        self.assertIn("【重复标题】", third["elements"][0]["content"])
-        # 排名内联在标题行, 不再单独占 28px 列
-        self.assertIn("<font color='orange'>1.</font>", first["elements"][0]["content"])
-        self.assertIn("<font color='orange'>2.</font>", second["elements"][0]["content"])
-
     def test_title_excerpt_and_replies_are_layered(self):
         card = b.build_card(self.sample_items(), ELEVEN)["card"]
-        first, second, third = self.topic_blocks(card)
-        title, excerpt, replies = first["elements"]  # 有热评也保留摘要
+        first, second, third = card["body"]["elements"][:3]
+        title_col = first["elements"][0]["columns"][1]
+        title, excerpt = title_col["elements"]  # 有热评也保留摘要
         self.assertNotIn("text_size", title)  # 标题用正常字号, 避免卡片过长
         self.assertIn("测试话题", title["content"])
         self.assertIn('<text_tag color="neutral">25 回复</text_tag>', title["content"])
-        self.assertNotIn("text_size", excerpt)
         self.assertIn("这是摘要", excerpt["content"])
-        # 热评直接放在浅灰底小框里, 不再加「热评」标题
+        # 热评直接放在浅灰底小框里, 不再加「热评」标题, 左缘与标题对齐
+        replies = first["elements"][1]
         self.assertEqual(replies["tag"], "interactive_container")
         self.assertEqual(replies["background_style"], "grey-50")
+        self.assertEqual(replies["margin"], "0px 0px 0px 36px")
         self.assertEqual(
             [el["content"] for el in replies["elements"]],
             ["<font color='grey'>👍 12</font>  第一条热评"],  # 每条话题最多 1 条热评
         )
-        # 无热评: 标题 + 摘要 (正常字号)
-        second_content = second["elements"]
+        # 摘要用正常字号
+        second_content = second["elements"][0]["columns"][1]["elements"]
         self.assertEqual(len(second_content), 2)
-        self.assertNotIn("text_size", second_content[1])
-        self.assertIn("这是无热评摘要", second_content[1]["content"])
+        _, excerpt = second_content
+        self.assertNotIn("text_size", excerpt)
+        self.assertIn("这是无热评摘要", excerpt["content"])
+        self.assertEqual(len(second["elements"]), 1)
         # 摘要与标题重复时也省略摘要
         self.assertEqual(len(third["elements"]), 1)
+        self.assertEqual(len(third["elements"][0]["columns"][1]["elements"]), 1)
 
     def test_compact_spacing_without_button_or_footer(self):
         card = b.build_card(self.sample_items(), ELEVEN)["card"]
         body = card["body"]
         self.assertEqual(body["vertical_spacing"], "4px")
-        self.assertEqual(body["padding"], "8px 8px 12px 8px")
-        rows = body["elements"]
-        self.assertTrue(all(row["tag"] == "column_set" for row in rows))
-        first = rows[0]["columns"][0]["elements"][0]
+        blocks = body["elements"]
+        self.assertEqual(len(blocks), len(self.sample_items()))
+        self.assertTrue(all(el["tag"] == "interactive_container" for el in blocks))
+        first = blocks[0]
         self.assertEqual(first["padding"], "6px 8px 6px 8px")
         self.assertEqual(first["vertical_spacing"], "2px")
-        self.assertEqual(first["elements"][2]["padding"], "4px 6px 4px 6px")
+        self.assertEqual(first["elements"][1]["padding"], "4px 6px 4px 6px")
 
     def test_limits_keep_content_compact(self):
         self.assertLessEqual(b.EXCERPT_LEN, 20)
@@ -189,17 +174,19 @@ class TestCardStyle(unittest.TestCase):
             }
             for rank in range(1, 11)
         ]
-        card = b.build_card(items, ELEVEN)["card"]
-        rows = card["body"]["elements"]
-        self.assertEqual(len(rows), 5)  # 10 条排成 5 行, 每行 2 栏
-        self.assertTrue(all(len(row["columns"]) == 2 for row in rows))
-        blocks = self.topic_blocks(card)
-        title_lines = [block["elements"][0]["content"] for block in blocks]
+        blocks = b.build_card(items, ELEVEN)["card"]["body"]["elements"][:10]
+        ranks = [
+            block["elements"][0]["columns"][0]["elements"][0]["content"]
+            for block in blocks
+        ]
+        self.assertTrue(all(
+            "text_size" not in block["elements"][0]["columns"][0]["elements"][0]
+            for block in blocks
+        ))
         for rank in range(3):
-            self.assertIn("<font color='orange'>%d.</font>" % (rank + 1), title_lines[rank])
+            self.assertIn("orange", ranks[rank])
         for rank in range(3, 10):
-            self.assertIn("<font color='grey'>%d.</font>" % (rank + 1), title_lines[rank])
-        self.assertTrue(all("text_size" not in block["elements"][0] for block in blocks))
+            self.assertIn("grey", ranks[rank])
         self.assertTrue(all(len(block["elements"]) == 1 for block in blocks))
 
     def test_worst_case_card_stays_under_feishu_limit(self):

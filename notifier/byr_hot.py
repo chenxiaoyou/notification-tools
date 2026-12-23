@@ -177,24 +177,38 @@ def _excerpt_repeats_title(title, excerpt):
 
 
 def topic_block(rank, item):
-    """一个话题格 (双栏中的一格): 行内排名+标题与回复数标签, 摘要一行; 热评放浅灰底小框里。"""
-    color = "orange" if rank <= HOT_RANKS else "grey"
+    """一个话题一块: 左列排名, 右列标题+回复数标签与摘要; 热评放浅灰底小框里。"""
     title = md_escape(item["title"])
     if item["link"]:
         title = f"[{title}]({item['link']})"
-    title_line = f"**<font color='{color}'>{rank}.</font> {title}**"
+    title_line = f"**{title}**"
     if item["reply_count"]:
         title_line += f' <text_tag color="neutral">{item["reply_count"]} 回复</text_tag>'
-    elements = [{
+    content = [{
         "tag": "markdown",
         "content": title_line,
     }]
     excerpt = item["excerpt"]
     if excerpt and not _excerpt_repeats_title(item["title"], excerpt):
-        elements.append({
+        content.append({
             "tag": "markdown",
             "content": f"<font color='grey'>{md_escape(excerpt)}</font>",
         })
+    color = "orange" if rank <= HOT_RANKS else "grey"
+    elements = [{
+        "tag": "column_set",
+        "flex_mode": "none",
+        "horizontal_spacing": "8px",
+        "columns": [
+            {"tag": "column", "width": "28px", "elements": [{
+                "tag": "markdown",
+                "content": f"**<font color='{color}'>{rank}</font>**",
+                "text_align": "center",
+            }]},
+            {"tag": "column", "width": "weighted", "weight": 1, "vertical_spacing": "4px",
+             "elements": content},
+        ],
+    }]
     if item["replies"]:
         replies = [{
             "tag": "markdown",
@@ -206,6 +220,7 @@ def topic_block(rank, item):
             "background_style": "grey-50",
             "corner_radius": "6px",
             "padding": "4px 6px 4px 6px",
+            "margin": "0px 0px 0px 36px",  # 与标题文字左缘对齐: 28px 排名列 + 8px 列间距
             "vertical_spacing": "4px",
             "elements": replies,
         })
@@ -219,29 +234,6 @@ def topic_block(rank, item):
         "vertical_spacing": "2px",
         "elements": elements,
     }
-
-
-def build_rows(items):
-    """双栏布局: 每行放两条话题 (1/2, 3/4...), 奇数时最后一条独占一行。"""
-    blocks = [topic_block(i, it) for i, it in enumerate(items, 1)]
-    rows = []
-    for start in range(0, len(blocks), 2):
-        rows.append({
-            "tag": "column_set",
-            "flex_mode": "none",
-            "horizontal_spacing": "8px",
-            "columns": [
-                {
-                    "tag": "column",
-                    "width": "weighted",
-                    "weight": 1,
-                    "vertical_spacing": "2px",
-                    "elements": [block],
-                }
-                for block in blocks[start:start + 2]
-            ],
-        })
-    return rows
 
 
 def build_card(items, now):
@@ -258,9 +250,11 @@ def build_card(items, now):
             },
             "body": {
                 "direction": "vertical",
-                "padding": "8px 8px 12px 8px",
+                "padding": "12px 12px 20px 12px",
                 "vertical_spacing": "4px",
-                "elements": build_rows(items),
+                "elements": [
+                    *[topic_block(i, it) for i, it in enumerate(items, 1)],
+                ],
             },
         },
     }
