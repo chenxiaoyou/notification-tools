@@ -27,9 +27,8 @@ from .config import WEEKDAYS, md_escape, now_beijing
 
 FEED_URL = "https://bbs.byr.cn/rss/topten"
 ARTICLE_API = "https://bbs.byr.cn/n/b/article/{board}/{aid}.json"
-FORUM_URL = "https://bbs.byr.cn/"
 UA = "byr-hot-feishu/1.0"
-EXCERPT_LEN = 40
+EXCERPT_LEN = 20  # 摘要压到一行
 REPLY_LEN = 40
 MAX_REPLIES = 2  # 每条话题最多展示几条热评
 HOT_RANKS = 3  # 前几名的排名标橙
@@ -238,7 +237,7 @@ def topic_block(rank, item):
 
 
 def build_card(items, now):
-    """飞书卡片 (Card 2.0, msg_type=interactive): 每个话题一块, 底部是入口按钮和来源说明。"""
+    """飞书卡片 (Card 2.0, msg_type=interactive): 每个话题一块。"""
     return {
         "msg_type": "interactive",
         "card": {
@@ -255,11 +254,6 @@ def build_card(items, now):
                 "vertical_spacing": "6px",
                 "elements": [
                     *[topic_block(i, it) for i, it in enumerate(items, 1)],
-                    {
-                        "tag": "markdown",
-                        "content": f"[来源 bbs.byr.cn]({FORUM_URL}) · 每天 11:00",
-                        "text_size": "notation",
-                    },
                 ],
             },
         },
@@ -300,7 +294,6 @@ def preview(items, now):
             out.append(f"     {it['excerpt']}")
         for likes, text in it["replies"]:
             out.append(f"     👍{likes} {text}")
-    out += ["", "数据来源: bbs.byr.cn · 每天 11:00 自动推送"]
     return "\n".join(out)
 
 

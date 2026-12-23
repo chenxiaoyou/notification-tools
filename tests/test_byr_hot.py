@@ -44,6 +44,7 @@ class TestRun(unittest.TestCase):
         m["send"].assert_not_called()
         m["http_get"].assert_called_once_with(b.FEED_URL)
         self.assertIn("测试话题", out.getvalue())
+        self.assertNotIn("数据来源", out.getvalue())
 
     def test_sends_one_interactive_card_with_header_icon(self):
         sent = []
@@ -148,22 +149,20 @@ class TestCardStyle(unittest.TestCase):
         self.assertEqual(len(third["elements"]), 1)
         self.assertEqual(len(third["elements"][0]["columns"][1]["elements"]), 1)
 
-    def test_compact_spacing_and_footer_link_without_button(self):
+    def test_compact_spacing_without_button_or_footer(self):
         card = b.build_card(self.sample_items(), ELEVEN)["card"]
         body = card["body"]
         self.assertEqual(body["vertical_spacing"], "6px")
-        first = body["elements"][0]
+        blocks = body["elements"]
+        self.assertEqual(len(blocks), len(self.sample_items()))
+        self.assertTrue(all(el["tag"] == "interactive_container" for el in blocks))
+        first = blocks[0]
         self.assertEqual(first["padding"], "8px 8px 8px 8px")
         self.assertEqual(first["vertical_spacing"], "4px")
         self.assertEqual(first["elements"][1]["padding"], "6px 8px 6px 8px")
-        self.assertTrue(all(el["tag"] != "button" for el in body["elements"]))
-        footer = body["elements"][-1]
-        self.assertEqual(footer["tag"], "markdown")
-        self.assertIn("[来源 bbs.byr.cn](https://bbs.byr.cn/)", footer["content"])
-        self.assertEqual(footer["text_size"], "notation")
 
     def test_limits_keep_content_compact(self):
-        self.assertLessEqual(b.EXCERPT_LEN, 40)
+        self.assertLessEqual(b.EXCERPT_LEN, 20)
         self.assertLessEqual(b.REPLY_LEN, 40)
         self.assertLessEqual(b.MAX_REPLIES, 2)
 
