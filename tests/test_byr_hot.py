@@ -120,10 +120,11 @@ class TestCardStyle(unittest.TestCase):
         card = b.build_card(self.sample_items(), ELEVEN)["card"]
         first, second, third = card["body"]["elements"][:3]
         title_col = first["elements"][0]["columns"][1]
-        (title,) = title_col["elements"]  # 有热评时省掉摘要
+        title, excerpt = title_col["elements"]  # 有热评也保留摘要
         self.assertNotIn("text_size", title)  # 标题用正常字号, 避免卡片过长
         self.assertIn("测试话题", title["content"])
         self.assertIn('<text_tag color="neutral">25 回复</text_tag>', title["content"])
+        self.assertIn("这是摘要", excerpt["content"])
         # 热评直接放在浅灰底小框里, 不再加「热评」标题, 左缘与标题对齐
         replies = first["elements"][1]
         self.assertEqual(replies["tag"], "interactive_container")
@@ -136,7 +137,7 @@ class TestCardStyle(unittest.TestCase):
                 "<font color='grey'>👍 3</font>  第二条热评",
             ],
         )
-        # 没有热评时才显示摘要, 摘要用正常字号
+        # 摘要用正常字号
         second_content = second["elements"][0]["columns"][1]["elements"]
         self.assertEqual(len(second_content), 2)
         _, excerpt = second_content
