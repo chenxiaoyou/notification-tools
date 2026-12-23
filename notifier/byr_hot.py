@@ -21,6 +21,7 @@ import sys
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from . import feishu
 from .config import WEEKDAYS, md_escape, now_beijing
@@ -31,8 +32,12 @@ UA = "byr-hot-feishu/1.0"
 EXCERPT_LEN = 20  # 摘要压到一行
 REPLY_LEN = 20
 MAX_REPLIES = 1  # 每条话题最多展示几条热评
+MIN_REPLY_LIKES = 5  # 点赞低于该值的热评不展示
+TITLE_LEN = 24  # 标题超过这个长度加省略号, 链接仍指向原帖
 HOT_RANKS = 3  # 前几名的排名标橙
-FETCH_BUDGET = 45  # 逐篇取热评和回复数的总时限 (秒), 超时后剩下的话题不再取, 不拖累推送
+TOP_FULL = 5  # 前几名展示摘要和热评, 其余只展示标题和回复数
+FETCH_BUDGET = 45  # 并发取热评和回复数的总时限 (秒), 超时后剩下的话题不再取, 不拖累推送
+FETCH_WORKERS = 4  # 并发请求数
 
 
 def http_get(url, retries=3, timeout=20):
@@ -84,6 +89,25 @@ def cut(text, limit):
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
+def clean_excerpt_line(line):
+    """清洗摘要候选行: 图片占位丢掉, markdown 链接只留可读文字, 纯 URL 去掉; 剩下的太短就当没有。"""
+    line = line.strip()
+    if not line or line.startswith("单击此查看原图"):
+        return ""
+    if re.fullmatch(r"(?:!\[[^\]]*\]\([^)]*\)\s*)+", line):
+        return ""
+    line = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", line)
+    def link_label(match):
+        label = match.group(1).strip()
+        if not label or "链接" in label or re.fullmatch(r"https?://\S+", label):
+            return ""
+        return label
+    line = re.sub(r"\[([^\]]*)\]\([^)]*\)", link_label, line)
+    line = re.sub(r"https?://\S+", "", line)
+    line = re.sub(r"\s+", " ", line).strip(" ：:，,。;；-—")
+    return line if len(line) >= 4 else ""
+
+
 def parse_items(raw):
     m = re.match(rb'\s*<\?xml[^>]*encoding="([^"]+)"', raw)
     encoding = m.group(1).decode() if m else "gb18030"
@@ -99,9 +123,13 @@ def parse_items(raw):
 
     items = []
     for it in channel.findall("item"):
-        # 正文第一行当摘要; 太短的行 (比如图片帖的「.」) 没有信息量, 跳过
-        excerpt = next((cut(line, EXCERPT_LEN) for line in body_lines(plain_lines(it.findtext("description") or ""))
-                        if len(line) >= 4), "")
+        # 正文第一行当摘要; 清洗后太短或只是链接/图片占位的行跳过
+        excerpt = ""
+        for line in body_lines(plain_lines(it.findtext("description") or "")):
+            cleaned = clean_excerpt_line(line)
+            if cleaned:
+                excerpt = cut(cleaned, EXCERPT_LEN)
+                break
         items.append({
             "title": (it.findtext("title") or "").strip(),
             "link": (it.findtext("link") or "").strip(),
@@ -120,18 +148,22 @@ def reply_text(content):
 
 
 def reply_count(data, url, timeout):
-    """回复总数 = 主题里的文章数去掉主楼。只有一页时首页就是全部; 多页时再取一次末页补上零头。"""
+    """回复总数 = 主题里的文章数去掉主楼。只有一页时首页就是全部; 多页时再取一次末页补上零头, 末页失败就按首页条数估算。"""
     try:
         first = data["articles"]
         pages = data["pagination"]["total"]
-        if pages <= 1:
-            return max(len(first) - 1, 0)
+    except (KeyError, TypeError):
+        return None
+    if pages <= 1:
+        return max(len(first) - 1, 0)
+    estimate = max((pages - 1) * len(first) - 1, 0)
+    try:
         time.sleep(0.2)
         last = json.loads(http_get(url + f"?page={pages}", retries=1, timeout=timeout))["data"]["articles"]
         return max((pages - 1) * len(first) + len(last) - 1, 0)
     except (RuntimeError, ValueError, KeyError, TypeError) as e:
-        print(f"回复总数没取到, 这条话题不显示回复数: {url} ({e})", file=sys.stderr)
-        return None
+        print(f"回复总数取末页失败, 用估算值 {estimate}: {url} ({e})", file=sys.stderr)
+        return estimate
 
 
 def fetch_topic(link, timeout):
@@ -144,25 +176,47 @@ def fetch_topic(link, timeout):
         data = json.loads(http_get(url, retries=1, timeout=timeout))["data"]
         replies = []
         for r in data.get("popularReplies") or []:
+            likes = int(r.get("voteup_count") or 0)
+            if likes < MIN_REPLY_LIKES:
+                continue
             text = reply_text(r.get("content") or "")
             if text:
-                replies.append((int(r.get("voteup_count") or 0), text))
+                replies.append((likes, text))
     except (RuntimeError, ValueError, KeyError, TypeError) as e:
         print(f"热评和回复数没取到, 这条话题只显示标题和摘要: {link} ({e})", file=sys.stderr)
         return {}
+    replies.sort(reverse=True)
     return {"replies": replies[:MAX_REPLIES], "reply_count": reply_count(data, url, timeout)}
 
 
 def enrich_topics(items):
-    """逐篇补上热评和回复总数, 篇与篇之间停一下。整体限时, 超时后剩下的话题不再取。"""
+    """并发补上热评和回复总数; 整体限时, 超时后未取到的话题只显示标题和摘要。"""
+    if not items:
+        return
     deadline = time.monotonic() + FETCH_BUDGET
-    for item in items:
+
+    def fetch_one(item):
         left = deadline - time.monotonic()
         if left < 1:
-            print("逐篇取数据超时, 剩下的话题只显示标题和摘要", file=sys.stderr)
-            break
-        item.update(fetch_topic(item["link"], timeout=min(8, left)))
-        time.sleep(0.2)
+            return {}
+        return fetch_topic(item["link"], timeout=min(8, left))
+
+    pool = ThreadPoolExecutor(max_workers=min(FETCH_WORKERS, len(items)))
+    try:
+        futures = {pool.submit(fetch_one, item): item for item in items}
+        done, pending = wait(futures, timeout=FETCH_BUDGET)
+        for future in done:
+            item = futures[future]
+            try:
+                item.update(future.result())
+            except Exception as e:  # fetch_topic 自己兜底, 这里只防意外
+                print(f"热评数据异常: {item['link']} ({e})", file=sys.stderr)
+        if pending:
+            print("并发取数据超时, 剩下的话题只显示标题和摘要", file=sys.stderr)
+            for future in pending:
+                future.cancel()
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def header_title(now):
@@ -177,8 +231,8 @@ def _excerpt_repeats_title(title, excerpt):
 
 
 def topic_block(rank, item):
-    """一个话题一块: 左列排名, 右列标题+回复数标签与摘要; 热评放浅灰底小框里。"""
-    title = md_escape(item["title"])
+    """一个话题一块: 左列排名, 右列标题+回复数标签; 前 TOP_FULL 名再附摘要与热评。"""
+    title = md_escape(cut(item["title"].strip(), TITLE_LEN))
     if item["link"]:
         title = f"[{title}]({item['link']})"
     title_line = f"**{title}**"
@@ -188,8 +242,9 @@ def topic_block(rank, item):
         "tag": "markdown",
         "content": title_line,
     }]
+    full = rank <= TOP_FULL
     excerpt = item["excerpt"]
-    if excerpt and not _excerpt_repeats_title(item["title"], excerpt):
+    if full and excerpt and not _excerpt_repeats_title(item["title"], excerpt):
         content.append({
             "tag": "markdown",
             "content": f"<font color='grey'>{md_escape(excerpt)}</font>",
@@ -209,7 +264,7 @@ def topic_block(rank, item):
              "elements": content},
         ],
     }]
-    if item["replies"]:
+    if full and item["replies"]:
         replies = [{
             "tag": "markdown",
             "content": f"<font color='grey'>👍 {likes}</font>  {md_escape(text)}",

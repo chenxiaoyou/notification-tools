@@ -52,7 +52,7 @@ def save(data: Dict[str, Any]) -> None:
         "%s.%s.tmp" % (STATE_FILE.name, os.getpid())
     )
     tmp.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n",
         encoding="utf-8",
     )
     os.replace(tmp, STATE_FILE)

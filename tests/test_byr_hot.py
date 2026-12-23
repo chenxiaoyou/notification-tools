@@ -206,5 +206,94 @@ class TestCardStyle(unittest.TestCase):
         self.assertLess(size, 28000)
 
 
+class TestExcerptCleaning(unittest.TestCase):
+    def test_cleans_links_and_placeholders(self):
+        self.assertEqual(b.clean_excerpt_line("[博客原文链接](https://blog.csdn.net/abc)"), "")
+        self.assertEqual(b.clean_excerpt_line("https://example.com/a"), "")
+        self.assertEqual(b.clean_excerpt_line("."), "")
+        self.assertEqual(b.clean_excerpt_line("单击此查看原图"), "")
+        self.assertEqual(b.clean_excerpt_line("![图](https://x/y.png)"), "")
+        self.assertEqual(b.clean_excerpt_line("看这里 https://example.com/a 就行"), "看这里 就行")
+        self.assertEqual(b.clean_excerpt_line("[我的游记](https://x/y)"), "我的游记")
+
+    def test_parse_items_skips_link_only_first_line(self):
+        raw = (
+            '<?xml version="1.0" encoding="gb2312"?><rss version="2.0"><channel>'
+            "<item><title>帖子</title><link>https://bbs.byr.cn/article/PIE/1</link>"
+            "<description><![CDATA[发信站: 北邮人论坛, 站内<br><br>"
+            "[博客原文链接](https://blog.csdn.net/abc)<br>"
+            "这是真正的正文<br>--<br>]]></description></item>"
+            "</channel></rss>"
+        ).encode("gb18030")
+        items = b.parse_items(raw)
+        self.assertEqual(items[0]["excerpt"], "这是真正的正文")
+
+
+class TestFetch(unittest.TestCase):
+    def test_fetch_topic_filters_low_liked_replies(self):
+        article = {"data": {
+            "articles": [{"id": 1}, {"id": 2}],
+            "pagination": {"total": 1},
+            "popularReplies": [
+                {"voteup_count": 4, "content": "低赞评论内容够长"},
+                {"voteup_count": 9, "content": "高赞评论内容够长"},
+                {"voteup_count": 7, "content": "次高评论内容够长"},
+            ],
+        }}
+        with patch.object(b, "http_get", return_value=json.dumps(article, ensure_ascii=False)):
+            result = b.fetch_topic("https://bbs.byr.cn/article/PIE/1", timeout=5)
+        self.assertEqual(result["replies"], [(9, "高赞评论内容够长")])
+        self.assertEqual(result["reply_count"], 1)
+
+    def test_reply_count_falls_back_to_estimate_when_last_page_fails(self):
+        data = {"articles": [1] * 20, "pagination": {"total": 3}}
+        with patch.object(b, "http_get", side_effect=RuntimeError("超时")), \
+             patch.object(b.time, "sleep"), contextlib.redirect_stderr(io.StringIO()):
+            count = b.reply_count(data, "https://bbs.byr.cn/n/b/article/PIE/1.json", 5)
+        self.assertEqual(count, 39)
+
+    def test_enrich_topics_updates_each_item(self):
+        items = [{"link": "u1"}, {"link": "u2"}]
+        calls = []
+
+        def fake(link, timeout):
+            calls.append(link)
+            return {"replies": [(9, "r")] if link == "u1" else [], "reply_count": 1}
+
+        with patch.object(b, "fetch_topic", side_effect=fake):
+            b.enrich_topics(items)
+        self.assertEqual(sorted(calls), ["u1", "u2"])
+        self.assertEqual(items[0]["replies"], [(9, "r")])
+        self.assertEqual(items[1]["reply_count"], 1)
+
+
+class TestCardTiers(unittest.TestCase):
+    def test_first_five_full_rest_title_and_long_title_truncated(self):
+        items = [
+            {
+                "title": "超长标题" * 8 if rank == 6 else "标题 %d" % rank,
+                "link": "https://bbs.byr.cn/article/PIE/%d" % (100 + rank),
+                "excerpt": "摘要内容 %d" % rank,
+                "replies": [(9, "热评内容 %d" % rank)],
+                "reply_count": rank,
+            }
+            for rank in range(1, 11)
+        ]
+        blocks = b.build_card(items, ELEVEN)["card"]["body"]["elements"]
+        for block in blocks[:5]:
+            self.assertEqual(len(block["elements"]), 2)  # 标题/摘要列 + 热评框
+            content = block["elements"][0]["columns"][1]["elements"]
+            self.assertEqual(len(content), 2)  # 标题 + 摘要
+        for block in blocks[5:]:
+            self.assertEqual(len(block["elements"]), 1)  # 没有热评框
+            content = block["elements"][0]["columns"][1]["elements"]
+            self.assertEqual(len(content), 1)  # 只有标题 + 回复数
+        long_title = items[5]["title"]
+        title_line = blocks[5]["elements"][0]["columns"][1]["elements"][0]["content"]
+        self.assertIn(b.cut(long_title, b.TITLE_LEN), title_line)
+        self.assertNotIn(long_title, title_line)
+        self.assertIn("](%s)" % items[5]["link"], title_line)
+
+
 if __name__ == "__main__":
     unittest.main()
