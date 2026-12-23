@@ -54,9 +54,9 @@ class TestRun(unittest.TestCase):
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0]["msg_type"], "interactive")
         header = sent[0]["card"]["header"]
-        self.assertEqual(header["title"]["content"], "北邮人论坛十大热门话题")
+        self.assertEqual(header["title"]["content"], "BYR 十大 · 12-20 周日")
         self.assertEqual(header["icon"]["token"], "larkcommunity_colorful")
-        self.assertEqual(header["subtitle"]["content"], "12-20 周日 · 11:00 推送")
+        self.assertNotIn("subtitle", header)
 
     def test_rejected_card_falls_back_to_rich_text_post(self):
         sent = []

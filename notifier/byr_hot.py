@@ -166,9 +166,9 @@ def enrich_topics(items):
         time.sleep(0.2)
 
 
-def subtitle(now):
+def header_title(now):
     weekday = WEEKDAYS[now.weekday()]
-    return f"{now:%m-%d} 周{weekday} · {now:%H:%M} 推送"
+    return f"BYR 十大 · {now:%m-%d} 周{weekday}"
 
 
 def _excerpt_repeats_title(title, excerpt):
@@ -245,8 +245,7 @@ def build_card(items, now):
             "schema": "2.0",
             "config": {"update_multi": True},
             "header": {
-                "title": {"tag": "plain_text", "content": "北邮人论坛十大热门话题"},
-                "subtitle": {"tag": "plain_text", "content": subtitle(now)},
+                "title": {"tag": "plain_text", "content": header_title(now)},
                 "template": "orange",
                 "icon": {"tag": "standard_icon", "token": "larkcommunity_colorful"},
             },
@@ -300,14 +299,14 @@ def build_post(items, now):
     return {
         "msg_type": "post",
         "content": {"post": {"zh_cn": {
-            "title": f"北邮人论坛十大热门话题 · {now:%m-%d}",
+            "title": f"BYR 十大 · {now:%m-%d} 周{WEEKDAYS[now.weekday()]}",
             "content": content,
         }}},
     }
 
 
 def preview(items, now):
-    out = ["", f"北邮人论坛十大热门话题 | {subtitle(now)}", ""]
+    out = ["", header_title(now), ""]
     for i, it in enumerate(items, 1):
         count = f" · {it['reply_count']} 回复" if it["reply_count"] else ""
         out.append(f"{i:>2}. {it['title']}{count} <{it['link']}>")
