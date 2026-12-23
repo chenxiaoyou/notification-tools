@@ -55,10 +55,29 @@ SLEEP_LINES = (
     "⭐ 今天辛苦了，好好睡一觉，明天继续闪闪发光。",
     "🤖 Agent 都下班了，你也该休息了。",
 )
+RUN_LINES = (
+    "🏃 先迈出门，剩下的交给双腿。",
+    "💨 跑起来，风会替你醒神。",
+    "🔥 5km 不算远，一步一步就到了。",
+    "🌅 早起跑一跑，一整天都清醒。",
+    "👟 系好鞋带，出发就赢了一半。",
+    "🥇 跑完这 5km，今天没有过不去的坎。",
+)
 
 # 每天的时间块。cron 在各块开始时刻运行 `remind start`；0:00–7:00 睡觉由 0:00 的收尾卡片提醒。
 # 标题、提示语、打气语和配色都是随机选的 (文案尽量避开上一次)，让每天同一时段有点新鲜感。
 DAY_SLOTS = (
+    Slot(
+        start=(7, 30), end=(8, 0), name="跑步 5km",
+        titles=("🏃 跑步时间到", "🏃 出门跑 5km", "👟 5km，出发", "🏃 晨跑 5km 开跑"),
+        tips=(
+            "🏃 换好鞋出门，先慢跑热身，今天目标 5km，8:00 回来接着 Agent。",
+            "🏃 别纠结配速，先跑起来，5km 跑完回来洗个澡，8:00 开工。",
+            "🏃 7:30–8:00 跑完 5km，跑完记得拉伸，8:00 精神满满进 Agent。",
+        ),
+        templates=("green", "turquoise"),
+        lines=RUN_LINES,
+    ),
     Slot(
         start=(8, 0), end=(12, 0), name="Agent", quote=True,
         titles=("🤖 Agent 时间到", "🤖 上午场，让 Agent 动起来", "☕ 上午 Agent 开工", "🤖 给 Agent 派活了"),
@@ -127,7 +146,7 @@ SLEEP_SLOT = Slot(
     lines=SLEEP_LINES,
 )
 ALL_SLOTS = DAY_SLOTS + (SLEEP_SLOT,)
-# 不在任何固定时间块内（7:00–8:00）时用：发一张通用专注提醒，同样标明专注的时间段。
+# 不在任何固定时间块内（7:00–7:30）时用：发一张通用专注提醒，同样标明专注的时间段。
 GENERIC_MINUTES = 25
 GENERIC_SLOT = Slot(
     start=(0, 0), end=(0, 0), name="专注 %d 分钟" % GENERIC_MINUTES, quote=True,
@@ -222,7 +241,7 @@ def _minutes(hm: Tuple[int, int]) -> int:
 
 
 def slot_at(now: datetime) -> Optional[Slot]:
-    """找当前时刻所在的时间块（含开始、不含结束）；7:00–8:00 之外都在某个块里。"""
+    """找当前时刻所在的时间块（含开始、不含结束）；7:00–7:30 之外都在某个块里。"""
     current = _minutes((now.hour, now.minute))
     for slot in ALL_SLOTS:
         if _minutes(slot.start) <= current < _minutes(slot.end):
@@ -263,7 +282,7 @@ def build_start(now: datetime, index: Optional[int], flavor: Optional[Flavor] = 
         card = feishu.make_card(flavor.title, subtitle, flavor.template, elements)
         return card, "\n".join(lines), subtitle
 
-    # 落在 7:00–8:00 空档：给一张通用的专注提醒，同样带上本次专注的时间段
+    # 落在 7:00–7:30 空档：给一张通用的专注提醒，同样带上本次专注的时间段
     flavor = flavor or choose_flavor(GENERIC_SLOT, {})
     quote, author = QUOTES[0 if index is None else index]
     focus_end = now + timedelta(minutes=GENERIC_MINUTES)

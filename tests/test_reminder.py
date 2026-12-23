@@ -11,6 +11,8 @@ from notifier import reminder as r
 MORNING = datetime.datetime(2026, 12, 20, 8, 0, tzinfo=r.BEIJING)
 NOON = datetime.datetime(2026, 12, 20, 12, 0, tzinfo=r.BEIJING)
 NIGHT = datetime.datetime(2026, 12, 20, 23, 0, tzinfo=r.BEIJING)
+MORNING_AGENT = next(s for s in r.DAY_SLOTS if s.start == (8, 0))
+LUNCH = next(s for s in r.DAY_SLOTS if s.name == "午餐午休")
 
 
 def card_texts(card):
@@ -37,7 +39,7 @@ class TestStartCard(unittest.TestCase):
         quote, author = r.QUOTES[index]
         card, fallback, subtitle = r.build_start(MORNING, index)
         self.assertEqual(subtitle, "2026-12-20 周日 · 8:00–12:00")
-        slot = r.DAY_SLOTS[0]
+        slot = MORNING_AGENT
         self.assertIn(card["header"]["title"]["content"], slot.titles)
         self.assertEqual(card["header"]["subtitle"]["content"], subtitle)
         self.assertIn("本次时段：8:00–12:00 Agent", card_texts(card))
@@ -82,7 +84,10 @@ class TestStartCard(unittest.TestCase):
         self.assertEqual(r.slot_at(at(19, 0)).name, "专业课")
         self.assertEqual(r.slot_at(at(20, 0)).name, "专业课")
         self.assertEqual(r.slot_at(at(0, 30)).name, "睡觉")
-        self.assertIsNone(r.slot_at(at(7, 30)))
+        self.assertIsNone(r.slot_at(at(7, 0)))
+        self.assertIsNone(r.slot_at(at(7, 15)))
+        self.assertEqual(r.slot_at(at(7, 30)).name, "跑步 5km")
+        self.assertEqual(r.slot_at(at(7, 59)).name, "跑步 5km")
 
     def test_reminder_inside_study_block_states_period(self):
         card, fallback, subtitle = r.build_start(at(20), 0)
@@ -91,12 +96,23 @@ class TestStartCard(unittest.TestCase):
         self.assertIn("本次时段：19:00–24:00 专业课", fallback)
 
     def test_generic_reminder_in_gap_states_focus_period(self):
-        card, fallback, subtitle = r.build_start(at(7, 30), 0)
-        self.assertEqual(subtitle, "2026-12-20 周日 · 7:30–7:55")
+        card, fallback, subtitle = r.build_start(at(7, 0), 0)
+        self.assertEqual(subtitle, "2026-12-20 周日 · 7:00–7:25")
         self.assertIn(card["header"]["title"]["content"], r.GENERIC_SLOT.titles)
         self.assertEqual(card["header"]["subtitle"]["content"], subtitle)
-        self.assertIn("本次时段：7:30–7:55 专注 25 分钟", card_texts(card))
-        self.assertIn("本次时段：7:30–7:55 专注 25 分钟", fallback)
+        self.assertIn("本次时段：7:00–7:25 专注 25 分钟", card_texts(card))
+        self.assertIn("本次时段：7:00–7:25 专注 25 分钟", fallback)
+
+    def test_run_slot_card_states_period_and_5km(self):
+        slot = next(s for s in r.DAY_SLOTS if s.name == "跑步 5km")
+        card, fallback, subtitle = r.build_start(at(7, 30), 0)
+        self.assertEqual(subtitle, "2026-12-20 周日 · 7:30–8:00")
+        self.assertIn(card["header"]["title"]["content"], slot.titles)
+        self.assertEqual(card["header"]["subtitle"]["content"], subtitle)
+        self.assertIn("本次时段：7:30–8:00 跑步 5km", card_texts(card))
+        self.assertIn("本次时段：7:30–8:00 跑步 5km", fallback)
+        self.assertTrue(any(tip in fallback for tip in slot.tips))
+        self.assertIn(card["header"]["template"], slot.templates)
 
     def test_build_end_lists_summary_plan_sleep_and_tomorrow_schedule(self):
         card, fallback, subtitle = r.build_end(NIGHT)
@@ -151,13 +167,13 @@ class TestRun(unittest.TestCase):
         self.assertEqual(record["last_sent_at"], MORNING.isoformat())
         self.assertEqual(record["last_mode"], "start")
         self.assertNotEqual(record["last_index"], 0)
-        slot = r.DAY_SLOTS[0]
+        slot = MORNING_AGENT
         self.assertIn(record["last_cheer"], slot.lines)
         self.assertIn(record["last_title"], slot.titles)
         self.assertIn(record["last_tip"], slot.tips)
 
     def test_start_avoids_repeating_last_choices(self):
-        slot = r.DAY_SLOTS[0]
+        slot = MORNING_AGENT
         st = {"reminder": {
             "last_index": 0,
             "last_cheer": slot.lines[0],
@@ -190,7 +206,7 @@ class TestRun(unittest.TestCase):
         record = mock_save.call_args[0][0]["reminder"]
         self.assertEqual(record["last_mode"], "start")
         self.assertEqual(record["last_index"], 0)
-        lunch = r.DAY_SLOTS[1]
+        lunch = LUNCH
         self.assertIn(record["last_cheer"], lunch.lines)
         self.assertIn(record["last_title"], lunch.titles)
         self.assertIn(record["last_tip"], lunch.tips)
