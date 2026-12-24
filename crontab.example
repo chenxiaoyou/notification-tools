@@ -19,8 +19,6 @@
 0 8,12,13,18,19 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron remind start
 # coding plan 日报
 0 12 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron groupdigest
-# 群关键词提醒
-0 8-23 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron groupwatch
 # 日报健康检查（每天两次）
 30 9,21 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron grouphealth
 # 今日收尾与睡觉提醒

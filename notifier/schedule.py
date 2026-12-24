@@ -39,7 +39,6 @@ SCHEDULE: Tuple[Entry, ...] = (
     _e("remind-morning", "30 7 * * *", ("remind", "start"), "7:30 跑步提醒", "remind"),
     _e("remind-day", "0 8,12,13,18,19 * * *", ("remind", "start"), "时段开始提醒", "remind"),
     _e("groupdigest", "0 12 * * *", ("groupdigest",), "coding plan 日报"),
-    _e("groupwatch", "0 8-23 * * *", ("groupwatch",), "群关键词提醒"),
     _e("grouphealth", "30 9,21 * * *", ("grouphealth",), "日报健康检查（每天两次）"),
     _e("remind-end", "0 0 * * *", ("remind",), "今日收尾与睡觉提醒", "remind"),
 )

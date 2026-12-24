@@ -39,12 +39,17 @@ from notifier import schedule as schedule_task
 from notifier import selftest as selftest_task
 from notifier import stocks as stocks_task
 from notifier import zcode as zcode_task
-from notifier.config import ConfigError, load_env
+from notifier.config import ConfigError, get, load_env
 from notifier.feishu import FeishuError
 
 
 def _run_groupdigest(args: argparse.Namespace, dry_run: bool) -> int:
     return groupdigest_task.run(dry_run=dry_run)
+
+
+def _groupwatch_enabled() -> bool:
+    value = (get("GROUPWATCH_ENABLED", "0") or "0").strip().lower()
+    return value in ("1", "true", "yes", "on")
 
 
 def _run_groupwatch(args: argparse.Namespace, dry_run: bool) -> int:
@@ -179,6 +184,10 @@ def main(argv=None) -> int:
                 remove_cron=args.remove_cron,
                 dry_run=args.dry_run,
             )
+        if args.command == "groupwatch" and not _groupwatch_enabled():
+            # 旧 crontab 可能仍残留 groupwatch 行：直接退出，不记录任务状态、不告警
+            print("群关键词提醒已停用（GROUPWATCH_ENABLED=0），跳过。")
+            return 0
         if args.command == "groupdigest" and getattr(args, "sync_groups", False):
             return groupdigest_task.sync_groups()
         if args.command == "groupdigest" and getattr(args, "check_config", False):

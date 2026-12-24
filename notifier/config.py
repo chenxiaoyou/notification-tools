@@ -27,6 +27,7 @@ ENV_SPECS: Tuple[Tuple[str, str, str], ...] = (
     ("DIGEST_PUSH_CHAT_ID", "", "日报占位卡通知群 chat_id"),
     ("DIGEST_PUSH_AS", "user", "占位卡发送身份 user|bot"),
     ("DIGEST_GROUP_AUTOSYNC", "0", "按标签自动核对并改写群配置（默认关闭）"),
+    ("GROUPWATCH_ENABLED", "0", "群关键词提醒开关（默认关闭；设为 1 才手动/定时运行）"),
     ("GROUPWATCH_KEYWORDS", "", "关键词提醒列表，逗号分隔"),
     ("GROUPWATCH_EXCLUDE", "", "关键词提醒排除词，逗号分隔"),
     ("GROUPWATCH_SMART_MATCH", "1", "发布/上线/恢复等宽泛词按语境匹配"),

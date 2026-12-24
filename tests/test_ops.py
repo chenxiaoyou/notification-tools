@@ -222,14 +222,14 @@ class TestDoctor(unittest.TestCase):
     def test_schedule_check_reports_missing_entries(self):
         lines = "\n".join(
             "%s /proj/run.sh --cron %s" % (entry.cron, " ".join(entry.args))
-            for entry in schedule.SCHEDULE if entry.name != "groupwatch"
+            for entry in schedule.SCHEDULE if entry.name != "grouphealth"
         )
         with patch.object(doctor, "_crontab_text", return_value=lines), \
              patch.object(doctor, "PROJECT_ROOT", Path("/proj")), \
              patch.object(Path, "home", return_value=Path(tempfile.mkdtemp())):
             ok, detail, _fix = doctor.check_schedule()
         self.assertFalse(ok)
-        self.assertIn("groupwatch", detail)
+        self.assertIn("grouphealth", detail)
 
     def test_run_returns_nonzero_when_any_check_fails(self):
         checks = [("ok", lambda: (True, "fine", "")), ("bad", lambda: (False, "broken", "fix it"))]
@@ -301,6 +301,17 @@ class TestDoctor(unittest.TestCase):
         self.assertIn("HTTP 404", detail)
 
 
+class TestStatePermissions(unittest.TestCase):
+    def test_state_save_keeps_private_permissions(self):
+        from notifier import state as st
+        path = Path(tempfile.mkdtemp()) / "state.json"
+        with patch.object(st, "STATE_FILE", path):
+            st.save({"a": 1})
+            st.save({"a": 2})  # 第二次覆盖后仍需保持 600
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"a": 2})
+
+
 class TestCliParser(unittest.TestCase):
     def test_new_flags_parse(self):
         from notify import build_parser
@@ -309,6 +320,16 @@ class TestCliParser(unittest.TestCase):
         self.assertTrue(parser.parse_args(["doctor", "--network"]).network)
         self.assertTrue(parser.parse_args(["groupdigest", "--check-config"]).check_config)
         self.assertFalse(parser.parse_args(["doctor"]).network)
+
+    def test_groupwatch_command_is_disabled_by_default(self):
+        import notify as app
+        with patch.dict(os.environ, {"GROUPWATCH_ENABLED": "0"}, clear=False), \
+             patch.object(app.watch_task, "run") as run, \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = app.main(["groupwatch"])
+        self.assertEqual(rc, 0)
+        run.assert_not_called()
+        self.assertIn("已停用", out.getvalue())
 
 
 class TestEnvSpecs(unittest.TestCase):

@@ -55,4 +55,8 @@ def save(data: Dict[str, Any]) -> None:
         json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n",
         encoding="utf-8",
     )
+    try:
+        os.chmod(tmp, 0o600)  # 状态含群聊摘要/翻译缓存，原子替换后保持仅本人可读
+    except OSError:
+        pass
     os.replace(tmp, STATE_FILE)

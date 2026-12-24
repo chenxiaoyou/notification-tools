@@ -11,7 +11,7 @@
 | Codex 重置 | 每天 10:00, 18:00 | 官方 X 最近 24h 有新的重置信息才发 |
 | 全球热点日报 | 已关闭 | 定时推送已关闭; 仍可手动 `./run.sh hot` 推送 14 个来源的国内/海外 TOP 10 飞书卡片 |
 | coding plan 日报 | 每天 12:00 | 读取「coding plan」标签下的飞书群（见 groupdigest.json，当前 5 个）过去 24 小时的消息, 调用 AI 生成中文要点, 一张卡片汇总 |
-| 群关键词提醒 | 每天 8–23 点每小时 | 检查 groupdigest.json 里的群最近约 130 分钟消息，命中关注关键词（重置、降价、新模型等）即推短提醒卡；已看过的帖子新增回复仍会命中，支持排除词；发布/上线/恢复按语境匹配；某群读取失败会记失败并在下轮按其上次成功时间回补（最多 7 天） |
+| 群关键词提醒 | 已关闭 | 原每小时关键词监控已停用（不在定时任务中，且默认 `GROUPWATCH_ENABLED=0` 不会运行）；确需时设 `GROUPWATCH_ENABLED=1` 再手动 `./run.sh groupwatch` |
 | 日报健康检查 | 每天 9:30, 21:30 | 超过 25 小时没有日报成功记录、lark-cli 凭证读取失败、或授权 3 天内到期时私聊告警本人 |
 | 日程提醒 | 每天 7:30, 8:00, 12:00, 13:00, 18:00, 19:00, 24:00 | 时间块开始时推送本次时段，标题、提示语、打气语和配色随机 (尽量避开上一次; Agent 和专业课另附一条随机语录); 24:00 提醒今日收尾、明日计划、睡觉与明天安排 |
 
@@ -36,6 +36,7 @@
     DIGEST_PUSH_CHAT_ID    可选, 通知群 chat_id；设置后日报用「占位卡+原地更新」推送，未设则走 Webhook
     DIGEST_PUSH_AS         可选, 占位卡发送身份 user|bot，默认 user
     DIGEST_GROUP_AUTOSYNC  可选, 按标签自动核对并改写 groupdigest.json, 默认 0 关闭；设为 1 开启，或手动 groupdigest --sync-groups
+    GROUPWATCH_ENABLED     可选, 群关键词提醒开关, 默认 0 停用; 设为 1 才运行
     GROUPWATCH_KEYWORDS    可选, 关键词提醒列表，逗号分隔；默认读取 groupdigest.json 的 watch_keywords
     GROUPWATCH_EXCLUDE     可选, 关键词提醒排除词，逗号分隔；默认读取 groupdigest.json 的 watch_exclude_keywords
     GROUPWATCH_SMART_MATCH 可选, 宽泛词（发布/上线/恢复）按语境匹配, 默认 1, 设为 0 关闭
