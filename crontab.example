@@ -5,6 +5,7 @@
 # 日程提醒：7:30、8:00、12:00、13:00、18:00、19:00 推送时段开始提醒，0:00 推送收尾与睡觉提醒。
 # coding plan 日报：每天 12:00 推送「coding plan」标签下 4 个群过去 24 小时的消息摘要。
 # 大模型厂商股价周报：每周六 10:00 推送本周股价趋势，并结合本周新闻分析涨跌原因。
+# 群关键词提醒：每天 8–23 点每小时检查一次，命中关键词立刻推短提醒；日报健康检查每天 9:30 检查失败与凭证到期。
 # 飞书在整点容易出现 11232 限流；cron 没有秒字段，由 run.sh --cron 统一延迟到第 19 秒发送，
 # 并把输出写到 logs/<任务>.log（超过 1MB 自动截断保留末尾）。
 
@@ -16,6 +17,8 @@
 30 7 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron remind start
 0 8,12,13,18,19 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron remind start
 0 12 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron groupdigest
+0 8-23 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron groupwatch
+30 9 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron grouphealth
 0 0 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron remind
 
 # 如果以后想更频繁地检查 Codex，可以改成每小时：

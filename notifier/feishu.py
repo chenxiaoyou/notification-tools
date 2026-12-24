@@ -13,6 +13,7 @@ import urllib.request
 from typing import Dict, List, Optional
 
 from .config import get, md_escape, require_webhook
+from .textnorm import normalize_payload
 
 
 class FeishuError(RuntimeError):
@@ -49,7 +50,8 @@ def send_payload(
     retries: int = 3,
     timeout: int = 20,
 ) -> None:
-    """POST 一条消息到飞书机器人。webhook 为空时从环境变量读取。"""
+    """POST 一条消息到飞书机器人（统一按 normalize-doc 规则规范化文本）。webhook 为空时从环境变量读取。"""
+    payload = normalize_payload(payload)
     webhook = webhook or require_webhook()
     secret = secret if secret is not None else (get("FEISHU_SECRET") or "")
     body_payload = dict(payload)

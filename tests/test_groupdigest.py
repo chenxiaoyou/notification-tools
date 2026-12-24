@@ -72,7 +72,7 @@ class TestFormatting(unittest.TestCase):
         self.assertIn("↳ [12-23 10:06] 李四: 回复一", lines[1])
 
     def test_format_message_truncates_long_content(self):
-        lines = g.format_message(msg("张三", "长" * 300))
+        lines = g.format_message(msg("张三", "长" * 400))
         self.assertTrue(lines[0].endswith("…"))
         self.assertLessEqual(len(lines[0]), len("[12-23 10:00] 张三: ") + g.MESSAGE_LEN)
 
@@ -136,26 +136,25 @@ class TestBudget(unittest.TestCase):
 
 
 class TestParseSummary(unittest.TestCase):
-    def test_parses_fenced_json_sections(self):
-        raw = '```json\n{"groups":[{"index":0,"releases":[" 要点 A ",""," 要点 B "],"tests":["实测"],"controversy":[],"resources":[]}]}\n```'
-        parsed = g.parse_summary(raw)
-        self.assertEqual(parsed[0]["releases"], ["要点 A", "要点 B"])
-        self.assertEqual(parsed[0]["tests"], ["实测"])
-        self.assertNotIn("controversy", parsed[0])
+    def test_parses_fenced_json_points(self):
+        raw = '```json\n{"highlights":["必看"],"groups":[{"index":0,"points":[" 要点 A ",""," 要点 B "]}]}\n```'
+        highlights, groups = g.parse_report(raw)
+        self.assertEqual(highlights, ["必看"])
+        self.assertEqual(groups[0]["points"], ["要点 A", "要点 B"])
 
-    def test_accepts_dict_points_with_summary_key(self):
-        raw = json.dumps({"groups": [{"index": 0, "tests": [{"summary": "要点 A"}, {"text": "要点 B"}, {"other": "跳过"}]}]}, ensure_ascii=False)
-        self.assertEqual(g.parse_summary(raw)[0]["tests"], ["要点 A", "要点 B"])
+    def test_accepts_dict_points_and_strips_citations(self):
+        raw = json.dumps({"groups": [{"index": 0, "points": [{"text": "要点 A（12-23 10:00 张三）"}, {"summary": "要点 B"}, {"other": "跳过"}]}]}, ensure_ascii=False)
+        self.assertEqual(g.parse_summary(raw)[0]["points"], ["要点 A", "要点 B"])
 
-    def test_accepts_legacy_summary_as_general(self):
-        parsed = g.parse_summary('{"groups":[{"index":1,"summary":["旧要点"]}]}')
-        self.assertEqual(parsed[1]["general"], ["旧要点"])
+    def test_accepts_legacy_dimensions_flat(self):
+        parsed = g.parse_summary('{"groups":[{"index":1,"releases":["发布"],"tests":["实测"]}]}')
+        self.assertEqual(parsed[1]["points"], ["发布", "实测"])
 
     def test_dedupes_similar_points_and_normalizes_entities(self):
-        raw = json.dumps({"groups": [{"index": 0, "releases": [
+        raw = json.dumps({"groups": [{"index": 0, "points": [
             "kimi code 发布新版本", "Kimi Code 发布新版本！", "minimax 和 opencode 对比"
         ]}]}, ensure_ascii=False)
-        points = g.parse_summary(raw)[0]["releases"]
+        points = g.parse_summary(raw)[0]["points"]
         self.assertEqual(len(points), 2)
         self.assertTrue(points[0].startswith("Kimi Code"))
         self.assertIn("MiniMax", points[1])
@@ -167,24 +166,24 @@ class TestParseSummary(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             g.parse_summary("no json here")
         with self.assertRaises(RuntimeError):
-            g.parse_summary('{"groups":[{"index":0,"releases":[]}]}')
-
+            g.parse_summary('{"groups":[{"index":0,"points":[]}]}')
 
 class TestCard(unittest.TestCase):
     def results(self):
         return [
             {"index": 0, "name": g.GROUPS[0][0], "title": g.GROUPS[0][1], "count": 10, "error": "", "note": "",
-             "official": [{"time": "12-23 14:00", "sender": "Young", "text": "关于套餐额度调整的说明"}],
-             "sections": {"releases": ["K3.2 Flash 上线（12-23 10:00 张三）"], "resources": ["实用文档（12-23 10:00 李四）"]}},
+             "official": [{"text": "关于套餐额度调整的说明"}],
+             "announcements": ["老套餐取消周限并重置月额度"],
+             "points": ["K3.2 Flash 上线", "实用文档"]},
             {"index": 1, "name": g.GROUPS[1][0], "title": g.GROUPS[1][1], "count": 20, "error": "", "note": "",
-             "official": [], "sections": {"controversy": ["集中吐槽（12-23 10:00 王五）"]}},
+             "official": [], "points": ["集中吐槽 GLM-5.4"]},
             {"index": 2, "name": g.GROUPS[2][0], "title": g.GROUPS[2][1], "count": 0, "error": "",
-             "note": "过去 24 小时暂无新消息", "official": [], "sections": {}},
+             "note": "过去 24 小时暂无新消息", "official": [], "points": []},
             {"index": 3, "name": g.GROUPS[3][0], "title": g.GROUPS[3][1], "count": 0, "error": "xxx",
-             "note": "消息获取失败：xxx", "official": [], "sections": {}},
+             "note": "消息获取失败：xxx", "official": [], "points": []},
         ]
 
-    def test_build_card_contains_sections_and_official(self):
+    def test_build_card_has_official_and_flat_points(self):
         card = g.build_card(self.results(), NOW, START)
         self.assertEqual(card["header"]["title"]["content"], "coding plan 日报 · 12-23 周三")
         self.assertEqual(card["header"]["subtitle"]["content"], "过去 24 小时 · 共 30 条消息")
@@ -192,45 +191,27 @@ class TestCard(unittest.TestCase):
         for name, _title, _cid in g.GROUPS:
             self.assertIn("**%s**" % g.md_escape(name), body)
         self.assertEqual(body.count('"tag": "interactive_container"'), 4)
-        self.assertIn("<font color='orange'>官方公告</font>", body)
         self.assertIn("官方公告</font>", body)
-        self.assertIn("关于套餐额度调整的说明", body)
-        self.assertIn("12-23 14:00 Young", body)
-        self.assertIn("**新模型与发布**", body)
-        self.assertIn("**实用资源**", body)
-        self.assertIn("**争议与吐槽**", body)
-        self.assertNotIn("**实测与踩坑**", body)
+        self.assertIn('"tag": "hr"', body)
+        self.assertIn("老套餐取消周限并重置月额度", body)
+        self.assertNotIn("关于套餐额度调整的说明", body)
+        self.assertNotIn("Young", body)
+        self.assertIn("• K3.2 Flash 上线", body)
+        self.assertIn("• 集中吐槽 GLM-5.4", body)
+        for label in ("本群焦点", "新模型与发布", "实测与踩坑", "争议与吐槽", "实用资源", "其他讨论", "collapsible_panel"):
+            self.assertNotIn(label, body)
         self.assertIn("过去 24 小时暂无新消息", body)
         self.assertIn("<font color='red'>获取失败</font>", body)
-        self.assertNotIn("摘要由 AI 生成", body)
-        self.assertNotIn("时间范围", body)
+        self.assertNotIn("待核实", body)
 
-    def test_fallback_text_mentions_groups_and_sections(self):
+    def test_fallback_text_has_official_and_points(self):
         text = g.build_fallback_text(self.results(), NOW, START)
         for name, _title, _cid in g.GROUPS:
             self.assertIn(name, text)
         self.assertIn("Kimi Code 10", text)
-        self.assertIn("【官方公告】关于套餐额度调整的说明", text)
-        self.assertIn("【新模型与发布】K3.2 Flash 上线", text)
-        self.assertIn("【争议与吐槽】集中吐槽", text)
-
-
-class TestCardFormatting(unittest.TestCase):
-    def test_md_point_highlights_citation_and_pending_flag(self):
-        self.assertEqual(
-            g._md_point("K3.2 上线（12-23 10:00 张三）"),
-            "K3.2 上线 <font color='grey'>（12-23 10:00 张三）</font>",
-        )
-        rendered = g._md_point("夸张结论（12-23 10:00 李四）（待核实）")
-        self.assertIn("<font color='grey'>（12-23 10:00 李四）</font>", rendered)
-        self.assertIn("<font color='red'>待核实</font>", rendered)
-
-    def test_fit_point_keeps_citation_when_truncating_body(self):
-        point = "长" * 120 + "（12-23 10:00 张三）"
-        fitted = g._fit_point(point)
-        self.assertTrue(fitted.endswith("（12-23 10:00 张三）"))
-        self.assertLessEqual(len(fitted), g.POINT_CUT_CHARS)
-
+        self.assertIn("【官方公告】老套餐取消周限并重置月额度", text)
+        self.assertIn("• 集中吐槽 GLM-5.4", text)
+        self.assertNotIn("本群焦点", text)
 
 class TestFetch(unittest.TestCase):
     def payload(self, ok=True, messages=None, error=None):
@@ -373,6 +354,8 @@ class TestRun(unittest.TestCase):
         stack.enter_context(patch.object(g, "fetch_messages", side_effect=fetch))
         stack.enter_context(patch.object(g, "call_llm", side_effect=fake_llm))
         stack.enter_context(patch.object(g.feishu, "send_card", side_effect=fake_send))
+        stack.enter_context(patch.object(g, "sync_tag_groups", return_value=([], [])))
+        stack.enter_context(patch.object(g, "record_success", return_value=None))
         stack.enter_context(patch.object(g, "send_alert", side_effect=lambda m: calls["alerts"].append(m)))
         stack.enter_context(patch.object(g, "load_cache", side_effect=lambda: dict(cache_store)))
         stack.enter_context(patch.object(g, "save_cache", side_effect=lambda c: (cache_store.clear(), cache_store.update(c))))
@@ -391,8 +374,8 @@ class TestRun(unittest.TestCase):
         self.assertIn("coding plan 日报", text)
         for name, _title, _ in g.GROUPS:
             self.assertIn(name, text)
-        self.assertIn("新模型与发布", text)
-        self.assertIn("实测与踩坑", text)
+        self.assertIn("默认消息的进展要点一", text)
+        self.assertNotIn("新模型与发布", text)
         self.assertIn("metrics: ", text)
         self.assertIn('"llm_calls"', text)
         prompt = calls["llm"][0][-1]["content"]

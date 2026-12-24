@@ -54,14 +54,39 @@ class TestOfficial(unittest.TestCase):
         ]
         items = g.extract_official(messages, ("ou_小助手",))
         self.assertEqual(len(items), 2)
-        self.assertEqual(items[0]["sender"], "Young")
-        self.assertEqual(items[0]["time"], "12-23 14:00")
+        self.assertEqual(set(items[0].keys()), {"text"})
         self.assertTrue(items[0]["text"].startswith("关于套餐额度调整的说明"))
         self.assertLessEqual(len(items[0]["text"]), g.OFFICIAL_MAX_CHARS)
         self.assertTrue(all("转发" not in item["text"] for item in items))
 
+    def test_long_official_text_not_cut_to_100(self):
+        long_text = "关于套餐额度调整的说明 " + "说明内容" * 40
+        items = g.extract_official([msg("Young", long_text)], ("ou_Young",))
+        self.assertGreater(len(items[0]["text"]), 100)
+        self.assertLessEqual(len(items[0]["text"]), g.OFFICIAL_MAX_CHARS)
+
     def test_clean_content_keeps_entity_and_link(self):
         self.assertEqual(g.clean_content("text", "<at user_id=\"ou_1\">张三</at> 看这里"), "@张三 看这里")
+
+
+class TestTruncationAndFallback(unittest.TestCase):
+    def test_merge_forward_keeps_longer_content(self):
+        lines = g.format_message(msg("张三", "转发内容" + "x" * 800, mtype="merge_forward"))
+        prefix_len = len("[12-23 10:00] 张三: ")
+        self.assertGreater(len(lines[0]), prefix_len + g.MESSAGE_LEN)
+        self.assertLessEqual(len(lines[0]), prefix_len + g.MERGE_FORWARD_LEN)
+
+    def test_compress_chunk_failure_falls_back_to_raw_excerpt(self):
+        import datetime
+        chunk = "原始记录" * 100
+        with patch.object(g, "call_llm", side_effect=RuntimeError("boom")):
+            out = g._compress_chunk(
+                {"title": "群"}, chunk,
+                datetime.datetime(2026, 12, 24, 10, 0),
+                datetime.datetime(2026, 12, 24, 11, 0),
+                None,
+            )
+        self.assertEqual(out, g.cut(chunk, 3500))
 
 
 class TestStatsAndVerify(unittest.TestCase):
@@ -77,28 +102,6 @@ class TestStatsAndVerify(unittest.TestCase):
         self.assertIn("额度", stats)
         self.assertIn("话题回复 1 条", stats)
         self.assertIn("含链接 1 条", stats)
-
-    def test_verify_marks_unsupported_points_and_dedupes(self):
-        source = "[12-23 10:00] 张三: Kimi Code 发布了 K3.2 Flash 新模型，支持更长上下文"
-        sections = {
-            "releases": [
-                "Kimi Code 发布 K3.2 Flash（12-23 10:00 张三）",
-                "Kimi Code 发布 K3.2 Flash 新模型！（12-23 10:00 张三）",
-                "OpenAI 宣布收购英伟达并停产显卡（12-23 10:00 张三）",
-            ],
-            "tests": ["Kimi Code 发布 K3.2 Flash（12-23 10:00 张三）"],
-        }
-        cleaned = g.verify_sections(sections, source)
-        self.assertEqual(len(cleaned["releases"]), 2)
-        self.assertNotIn("待核实", cleaned["releases"][0])
-        self.assertIn("待核实", cleaned["releases"][1])
-        self.assertNotIn("tests", cleaned)
-
-    def test_verify_flags_numbers_missing_from_source(self):
-        source = "[12-23 10:00] 张三: K3.2 Flash 速度 240 tps"
-        sections = {"tests": ["K3.2 Flash 速度 999 tps（12-23 10:00 张三）"]}
-        cleaned = g.verify_sections(sections, source)
-        self.assertIn("待核实", cleaned["tests"][0])
 
     def test_normalize_entities(self):
         text = g.normalize_entities("kimi code、minimax、opencode go、deepseek 和 glm-5.4")
