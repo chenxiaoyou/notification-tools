@@ -16,7 +16,9 @@
 # 7:30 跑步提醒
 30 7 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron remind start
 # 时段开始提醒
-0 8,12,13,18,19 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron remind start
+0 8,12,13,19 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron remind start
+# 17:30 晚餐晚休提醒
+30 17 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron remind start
 # coding plan 日报
 0 12 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron groupdigest
 # 日报健康检查（每天两次）

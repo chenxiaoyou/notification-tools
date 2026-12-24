@@ -78,16 +78,17 @@ class TestStartCard(unittest.TestCase):
         self.assertEqual(r.slot_at(at(8, 0)).name, "Agent")
         self.assertEqual(r.slot_at(at(12, 30)).name, "午餐午休")
         self.assertEqual(r.slot_at(at(17, 0)).name, "Agent")
-        self.assertEqual(r.slot_at(at(17, 30)).name, "Agent")
+        self.assertEqual(r.slot_at(at(17, 29)).name, "Agent")
+        self.assertEqual(r.slot_at(at(17, 30)).name, "晚餐晚休")
         self.assertEqual(r.slot_at(at(18, 0)).name, "晚餐晚休")
         self.assertEqual(r.slot_at(at(18, 30)).name, "晚餐晚休")
         self.assertEqual(r.slot_at(at(19, 0)).name, "专业课")
         self.assertEqual(r.slot_at(at(20, 0)).name, "专业课")
-        self.assertEqual(r.slot_at(at(0, 30)).name, "睡觉")
+        self.assertEqual(r.slot_at(at(0, 30)).name, "💤")
         self.assertIsNone(r.slot_at(at(7, 0)))
         self.assertIsNone(r.slot_at(at(7, 15)))
-        self.assertEqual(r.slot_at(at(7, 30)).name, "跑步 5km")
-        self.assertEqual(r.slot_at(at(7, 59)).name, "跑步 5km")
+        self.assertEqual(r.slot_at(at(7, 30)).name, "跑步 2km")
+        self.assertEqual(r.slot_at(at(7, 59)).name, "跑步 2km")
 
     def test_reminder_inside_study_block_states_period(self):
         card, fallback, subtitle = r.build_start(at(20), 0)
@@ -103,14 +104,14 @@ class TestStartCard(unittest.TestCase):
         self.assertIn("本次时段：7:00–7:25 专注 25 分钟", card_texts(card))
         self.assertIn("本次时段：7:00–7:25 专注 25 分钟", fallback)
 
-    def test_run_slot_card_states_period_and_5km(self):
-        slot = next(s for s in r.DAY_SLOTS if s.name == "跑步 5km")
+    def test_run_slot_card_states_period_and_2km(self):
+        slot = next(s for s in r.DAY_SLOTS if s.name == "跑步 2km")
         card, fallback, subtitle = r.build_start(at(7, 30), 0)
         self.assertEqual(subtitle, "2026-12-20 周日 · 7:30–8:00")
         self.assertIn(card["header"]["title"]["content"], slot.titles)
         self.assertEqual(card["header"]["subtitle"]["content"], subtitle)
-        self.assertIn("本次时段：7:30–8:00 跑步 5km", card_texts(card))
-        self.assertIn("本次时段：7:30–8:00 跑步 5km", fallback)
+        self.assertIn("本次时段：7:30–8:00 跑步 2km", card_texts(card))
+        self.assertIn("本次时段：7:30–8:00 跑步 2km", fallback)
         self.assertTrue(any(tip in fallback for tip in slot.tips))
         self.assertIn(card["header"]["template"], slot.templates)
 

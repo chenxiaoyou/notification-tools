@@ -395,9 +395,13 @@ def build_analysis_messages(
 _NAME_ALIASES = {
     "google": "谷歌",
     "alphabet": "谷歌",
+    "googledeepmind": "谷歌",
     "spacex": "SpaceXAI",
     "xai": "SpaceXAI",
     "spacexai": "SpaceXAI",
+    "智谱ai": "智谱",
+    "zhipu": "智谱",
+    "zhipuai": "智谱",
 }
 
 
@@ -416,7 +420,7 @@ def _resolve_name(name: str, valid_names: List[str]) -> Optional[str]:
     return alias if alias in valid_names else None
 
 
-def parse_analysis(raw: str, valid_names: List[str]) -> Dict[str, Any]:
+def parse_analysis(raw: str, valid_names: List[str], issues: Optional[List[str]] = None) -> Dict[str, Any]:
     text = (raw or "").strip()
     text = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", text)
     text = re.sub(r"\s*```$", "", text)
@@ -441,18 +445,43 @@ def parse_analysis(raw: str, valid_names: List[str]) -> Dict[str, Any]:
         rows = raw_reasons
     for row in rows:
         if not isinstance(row, dict):
+            if issues is not None:
+                issues.append("条目不是对象：%s" % _cut(str(row), 80))
             continue
-        resolved = _resolve_name(str(row.get("name") or ""), valid_names)
+        raw_name = str(row.get("name") or "")
+        resolved = _resolve_name(raw_name, valid_names)
         value = row.get("text")
         if isinstance(value, dict):
             value = value.get("text") or ""
         body = _cut(" ".join(str(value or "").split()), 90)
-        if resolved in valid and body and resolved not in reasons:
-            reasons[resolved] = {"name": resolved, "text": body}
+        if resolved not in valid:
+            if issues is not None:
+                issues.append("公司名未匹配：%s" % (raw_name or "<空>"))
+            continue
+        if not body:
+            if issues is not None:
+                issues.append("原因文本为空：%s" % resolved)
+            continue
+        if resolved in reasons:
+            if issues is not None:
+                issues.append("重复条目：%s" % resolved)
+            continue
+        reasons[resolved] = {"name": resolved, "text": body}
     ordered = [reasons[name] for name in valid_names if name in reasons]
+    if issues is not None:
+        missing = [name for name in valid_names if name not in reasons]
+        if missing:
+            issues.append("未覆盖公司：%s" % "、".join(missing))
     if not summary and not ordered:
         raise ValueError("模型没有返回有效分析")
     return {"summary": summary, "reasons": ordered}
+
+
+def _log_empty_reasons(stage: str, raw: str, issues: List[str]) -> None:
+    print("[stocks] %s模型未返回可用 reasons" % stage, file=sys.stderr)
+    print("[stocks] %s模型原始输出：%s" % (stage, _cut(" ".join((raw or "").split()), 2000)), file=sys.stderr)
+    if issues:
+        print("[stocks] %s匹配失败原因：%s" % (stage, "；".join(issues)), file=sys.stderr)
 
 
 def analyze(
@@ -464,25 +493,31 @@ def analyze(
     valid_names = [item["name"] for item in items]
     messages = build_analysis_messages(items, news_by_name, start, end)
     raw = call_llm(messages, timeout=120, retries=2, json_mode=True, max_tokens=4000)
-    result = parse_analysis(raw, valid_names)
+    first_issues: List[str] = []
+    result = parse_analysis(raw, valid_names, issues=first_issues)
     if result["reasons"]:
         return result
+    _log_empty_reasons("首次", raw, first_issues)
     # 模型偶尔只给 summary 不写 reasons: 追问一次, 仍失败就保留 summary
     follow_up = messages + [
         {"role": "assistant", "content": raw},
         {"role": "user", "content": "reasons 为空或公司名不匹配。请重新输出严格 JSON，reasons 必须覆盖全部 %d 家公司，name 与给定名称完全一致。" % len(valid_names)},
     ]
+    follow_raw = ""
+    follow_issues: List[str] = []
     try:
-        retry = parse_analysis(
-            call_llm(follow_up, timeout=120, retries=2, json_mode=True, max_tokens=4000),
-            valid_names,
-        )
-    except Exception:
+        follow_raw = call_llm(follow_up, timeout=120, retries=2, json_mode=True, max_tokens=4000)
+        retry = parse_analysis(follow_raw, valid_names, issues=follow_issues)
+    except Exception as e:
+        if follow_raw:
+            print("[stocks] 追问模型原始输出：%s" % _cut(" ".join(follow_raw.split()), 2000), file=sys.stderr)
+        print("[stocks] 追问失败：%s" % e, file=sys.stderr)
         return result
     if retry["reasons"]:
         if not retry["summary"]:
             retry["summary"] = result.get("summary") or ""
         return retry
+    _log_empty_reasons("追问", follow_raw, follow_issues)
     return result
 
 

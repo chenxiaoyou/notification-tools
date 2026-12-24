@@ -237,6 +237,41 @@ class TestAnalysis(unittest.TestCase):
         self.assertEqual([r["name"] for r in result["reasons"]], ["谷歌", "SpaceXAI"])
         self.assertEqual(result["reasons"][0]["text"], "Gemini 进展")
 
+    def test_parse_analysis_accepts_zhipu_and_google_aliases(self):
+        raw = json.dumps(
+            {
+                "summary": "总结",
+                "reasons": [
+                    {"name": "智谱AI", "text": "发布 GLM-5.4"},
+                    {"name": "Google", "text": "Gemini 进展"},
+                    {"name": "Alphabet", "text": "云业务增长"},
+                ],
+            },
+            ensure_ascii=False,
+        )
+        result = s.parse_analysis(raw, ["谷歌", "智谱"])
+        self.assertEqual([r["name"] for r in result["reasons"]], ["谷歌", "智谱"])
+        self.assertEqual(result["reasons"][1]["text"], "发布 GLM-5.4")
+
+    def test_analyze_logs_raw_output_and_mismatch_reasons_when_reasons_empty(self):
+        items = s.build_items({name: s.weekly_summary(make_bars([1.0])) for name in NAMES})
+        first = json.dumps(
+            {"summary": "第一次", "reasons": [{"name": "OpenAI", "text": "未列出的公司"}]},
+            ensure_ascii=False,
+        )
+        second = json.dumps({"summary": "第二次", "reasons": []}, ensure_ascii=False)
+        with patch.object(s, "call_llm", side_effect=[first, second]), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            result = s.analyze(items, {}, START, END)
+        self.assertEqual(result["reasons"], [])
+        logged = err.getvalue()
+        self.assertIn("首次模型未返回可用 reasons", logged)
+        self.assertIn(first, logged)
+        self.assertIn("公司名未匹配：OpenAI", logged)
+        self.assertIn("未覆盖公司", logged)
+        self.assertIn("追问模型未返回可用 reasons", logged)
+        self.assertIn("未覆盖公司", logged)
+
     def test_analyze_retries_when_reasons_missing(self):
         items = s.build_items({name: s.weekly_summary(make_bars([1.0])) for name in NAMES})
         first = json.dumps({"summary": "第一次", "reasons": []}, ensure_ascii=False)
