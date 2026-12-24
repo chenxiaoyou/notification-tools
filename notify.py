@@ -8,6 +8,7 @@
     python3 notify.py zcode [--dry-run] [--force]
     python3 notify.py codex [--dry-run] [--force]
     python3 notify.py remind [start|end] [--dry-run] [--force]
+    python3 notify.py laundry [--dry-run]
     python3 notify.py hot [--dry-run] [--force]
     python3 notify.py groupdigest [--dry-run] [--check-config]
     python3 notify.py groupwatch [--dry-run]
@@ -33,6 +34,7 @@ from notifier import doctor as doctor_task
 from notifier import globalhot as hot_task
 from notifier import groupdigest as groupdigest_task
 from notifier import groupwatch as watch_task
+from notifier import laundry as laundry_task
 from notifier import reminder as reminder_task
 from notifier import runner
 from notifier import schedule as schedule_task
@@ -87,6 +89,10 @@ TASK_SPECS: Dict[str, Dict[str, Any]] = {
         "help": "发送日程提醒：start 时段开始提醒，end 0:00 今日收尾与睡觉提醒（默认）",
         "force": True,
         "call": lambda args, dry: reminder_task.run(dry_run=dry, force=args.force, mode=args.session),
+    },
+    "laundry": {
+        "help": "推送洗衣服提醒（每周一、三、五、日 21:00 定时）",
+        "call": lambda args, dry: laundry_task.run(dry_run=dry),
     },
     "hot": {
         "help": "生成并推送全球社媒热点日报",
