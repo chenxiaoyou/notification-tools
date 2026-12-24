@@ -127,7 +127,19 @@ class TestSummarizeV2(unittest.TestCase):
             return json.dumps({"groups": [{"index": 0, "points": ["要点一"]}]}, ensure_ascii=False)
         with patch.object(g, "load_cache", return_value={}), patch.object(g, "save_cache"), patch.object(g, "call_llm", side_effect=fake_llm2):
             g.summarize(results2, START, NOW, write_cache=False)
-        self.assertEqual(results2[0]["announcements"], ["关于额度调整的说明"])
+        self.assertEqual(results2[0]["announcements"], ["关于额度调整的说明。感谢大家支持。"])
+
+    def test_announcement_summary_keeps_more_detail(self):
+        detail = "额" * 100
+        self.assertEqual(g._points([detail], 2, g.ANNOUNCEMENT_SUMMARY_MAX), [detail])
+        kept = g._points(["细" * 200], 2, g.ANNOUNCEMENT_SUMMARY_MAX)[0]
+        self.assertEqual(len(kept), g.ANNOUNCEMENT_SUMMARY_MAX)
+        self.assertTrue(kept.endswith("…"))
+        self.assertIn("不超过 140 字", g.SYSTEM_PROMPT)
+        messages = g.build_llm_messages(
+            [{"index": 0, "title": "T", "count": 1, "official": [{"text": "公告原文"}]}], START, NOW)
+        self.assertIn("不超过 140 字", messages[1]["content"])
+        self.assertEqual(g._fallback_announcement("第一句。第二句。第三句。"), "第一句。第二句。")
 
     def test_prune_cache_removes_expired_entries(self):
         now_ts = int(datetime.datetime.now().timestamp())

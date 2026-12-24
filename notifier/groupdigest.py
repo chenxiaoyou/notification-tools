@@ -50,7 +50,7 @@ SMALL_CHUNK_SKIP_COMPRESS = 2000
 SECTION_MAX_POINTS = 3
 POINT_MAX_CHARS = 60
 POINT_CUT_CHARS = 110
-ANNOUNCEMENT_SUMMARY_MAX = 45
+ANNOUNCEMENT_SUMMARY_MAX = 140
 OFFICIAL_MAX_ITEMS = 4
 OFFICIAL_MAX_CHARS = 1200
 LARK_TIMEOUT = 180
@@ -62,7 +62,7 @@ COMPRESS_MAX_TOKENS = 5000
 DEFAULT_LLM_MODEL = "deepseek-v4.1-flash"
 DEFAULT_ALERT_OPEN_ID = "ou_5667a99b6a0648437b1b270623935555"
 CARD_BYTES_LIMIT = 28000
-PROMPT_VERSION = "digest-v8"
+PROMPT_VERSION = "digest-v9"
 CACHE_STATE_KEY = "groupdigest_cache"
 CACHE_MAX_ENTRIES = 40
 CACHE_TTL_DAYS = 7
@@ -80,7 +80,7 @@ SYSTEM_PROMPT = (
     "1. highlights 写 3 条跨群今日必看（选当天最重要、最影响决策的信息，来自任意群），每条正文不超过 40 字；不要标注来源时间、说话人。\n"
     "2. 每组群的 points 写最重要的讨论要点，按重要性从高到低排序，篇幅上限见输入；不要按维度分类，直接列要点；没有重要内容返回空数组，宁可少写不要凑数。\n"
     "3. 每条正文不超过 %d 字，直接陈述要点；不要标注来源时间、说话人；必须来自记录中真实存在的内容，不要编造。\n"
-    "4. 若输入含「官方公告参考」，请为每条官方公告在 announcements 中写 1 条不超过 %d 字的核心摘要（忠实原文、不照抄全文，最多 2 条）；没有官方公告返回空数组。官方公告内容不要重复写进 points；转发自其他群或其他产品的公告不算本群官方公告，可归入 points 并写明“群内转发 XX 公告”。\n"
+    "4. 若输入含「官方公告参考」，请为每条官方公告在 announcements 中写 1 条不超过 %d 字的详细摘要（用 2–3 句写清具体时间/日期、价格/额度、适用产品或条件、截止时间等原文关键细节；忠实原文、不要照抄全文；最多 2 条）；没有官方公告返回空数组。官方公告内容不要重复写进 points；转发自其他群或其他产品的公告不算本群官方公告，可归入 points 并写明“群内转发 XX 公告”。\n"
     "5. 区分事实与传闻：已确认的用陈述句；未证实的写“传闻/未证实/有用户称”；少数意见写“部分用户/个别用户”，不要写成群体共识。\n"
     "6. 合并同一话题，只保留最重要的一条；忽略纯表情、刷屏、无信息量寒暄和次要细节；禁止“大家讨论了…”“群内氛围…”等空话，每条要有具体主体和结论或数据。\n"
     "7. 忽略广告、拉群、推广链接和明显的推广信息；求助帖不要当成已确认结论，只在确实有代表性时作为踩坑案例并写明有人在求助。\n"
@@ -527,7 +527,7 @@ def build_llm_messages(items: List[Dict[str, Any]], start: datetime, end: dateti
         if item.get("stats"):
             lines.append("统计：%s" % item["stats"])
         if item.get("official"):
-            lines.append("官方公告参考（请为每条在 announcements 写简短摘要，不要照抄全文）：")
+            lines.append("官方公告参考（请为每条在 announcements 写不超过 %d 字的详细摘要，保留关键细节但不要照抄全文）：" % ANNOUNCEMENT_SUMMARY_MAX)
             lines.extend("- " + re.sub(r"\s+", " ", str(entry.get("text") or "")) for entry in item["official"])
         if item.get("link_info"):
             lines.append("链接标题参考（网页抓取，可能不完整）：")
@@ -648,10 +648,10 @@ def _strip_citations(text: str) -> str:
         text = stripped
 
 
-def _fit_point(text: str) -> str:
-    if len(text) <= POINT_CUT_CHARS:
+def _fit_point(text: str, limit: int = POINT_CUT_CHARS) -> str:
+    if len(text) <= limit:
         return text
-    return cut(_strip_citations(text), POINT_CUT_CHARS)
+    return cut(_strip_citations(text), limit)
 
 
 def _points(values: Any, limit: int, max_chars: int = POINT_CUT_CHARS) -> List[str]:
@@ -666,7 +666,7 @@ def _points(values: Any, limit: int, max_chars: int = POINT_CUT_CHARS) -> List[s
         if not text:
             continue
         text = _strip_citations(normalize_entities(text))
-        text = _fit_point(text) if max_chars >= POINT_CUT_CHARS else cut(text, max_chars)
+        text = _fit_point(text, max_chars) if max_chars >= POINT_CUT_CHARS else cut(text, max_chars)
         norm = _NORM_RE.sub("", text).lower()
         if any(_similar(norm, other) for other in seen):
             continue
@@ -802,10 +802,10 @@ def compress_group(group: Dict[str, Any], start: datetime, end: datetime,
 
 
 def _fallback_announcement(text: str) -> str:
-    """模型没给公告摘要时的兜底：取原文首句/标题并截短。"""
+    """模型没给公告摘要时的兜底：保留原文前两句（更详细）并截短。"""
     clean = re.sub(r"\s+", " ", str(text or "")).strip()
-    first = re.split(r"[。!！?？\n]", clean, maxsplit=1)[0].strip()
-    return cut(first or clean, ANNOUNCEMENT_SUMMARY_MAX)
+    parts = [part for part in re.split(r"(?<=[。!！?？])", clean, maxsplit=2)[:2] if part.strip()]
+    return cut("".join(parts).strip() or clean, ANNOUNCEMENT_SUMMARY_MAX)
 
 
 def _highlights_cache_key(pending: List[Dict[str, Any]], model: str) -> str:
