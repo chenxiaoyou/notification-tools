@@ -43,6 +43,11 @@ def _redact(text: str, webhook: Optional[str] = None) -> str:
     return text
 
 
+def redact(text: str) -> str:
+    """替换文本里的 Webhook 与签名密钥，便于写入日志或告警。"""
+    return _redact(text, get("FEISHU_WEBHOOK"))
+
+
 def send_payload(
     payload: Dict,
     webhook: Optional[str] = None,

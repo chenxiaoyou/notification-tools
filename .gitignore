@@ -4,6 +4,8 @@
 .state.json.corrupt
 .state.json.lock
 logs/*.log
+logs/*.launchd.log
+logs/crontab.backup.*
 __pycache__/
 *.pyc
 .venv/

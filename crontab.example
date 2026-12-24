@@ -1,25 +1,27 @@
-# notification-tools 定时任务
-# 用 crontab -e 粘贴以下内容；路径已经是当前项目目录。
-# ZCode 每周五 19:00 检查，有鸡蛋才通知；Codex 每天 10:00 与 18:00 检查，只有重置信息才通知。
-# BYR 十大、AIHOT 热点榜前 5 名每天 11:00 推送；全球热点日报已关闭定时推送，需要时手动运行 ./run.sh hot。
-# 日程提醒：7:30、8:00、12:00、13:00、18:00、19:00 推送时段开始提醒，0:00 推送收尾与睡觉提醒。
-# coding plan 日报：每天 12:00 推送「coding plan」标签下 4 个群过去 24 小时的消息摘要。
-# 大模型厂商股价周报：每周六 10:00 推送本周股价趋势，并结合本周新闻分析涨跌原因。
-# 群关键词提醒：每天 8–23 点每小时检查一次，命中关键词立刻推短提醒；日报健康检查每天 9:30 检查失败与凭证到期。
-# 飞书在整点容易出现 11232 限流；cron 没有秒字段，由 run.sh --cron 统一延迟到第 19 秒发送，
-# 并把输出写到 logs/<任务>.log（超过 1MB 自动截断保留末尾）。
-
+# notification-tools 定时任务（由 ./run.sh schedule --print crontab 生成）
+# 统一延迟到整点后第 19 秒，避开飞书 11232 限流；输出写入 logs/<任务>.log。
+# 如果 lark-cli 在 cron 下报 keychain not initialized：
+#   方式 A（推荐）：在交互式终端执行 lark-cli config keychain-downgrade；
+#   方式 B：改用 ./run.sh schedule --install-launchd --remove-cron。
+# BYR 十大
 0 11 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron byr
+# AIHOT 热点榜前 5
 0 11 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron aihot
+# 大模型厂商股价周报
 0 10 * * 6 /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron stocks
+# 智谱鸡蛋（每周五）
 0 19 * * 5 /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron zcode
+# Codex 重置监控
 0 10,18 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron codex
+# 7:30 跑步提醒
 30 7 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron remind start
+# 时段开始提醒
 0 8,12,13,18,19 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron remind start
+# coding plan 日报
 0 12 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron groupdigest
+# 群关键词提醒
 0 8-23 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron groupwatch
-30 9 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron grouphealth
+# 日报健康检查（每天两次）
+30 9,21 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron grouphealth
+# 今日收尾与睡觉提醒
 0 0 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron remind
-
-# 如果以后想更频繁地检查 Codex，可以改成每小时：
-# 0 * * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron codex

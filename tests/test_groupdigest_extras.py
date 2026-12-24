@@ -1,6 +1,8 @@
 """群日报新增能力测试：脱敏、公告抽取、统计、幻觉标注、实体规范和告警。"""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import tempfile
@@ -133,11 +135,31 @@ class TestConfiguration(unittest.TestCase):
 
 class TestAlerts(unittest.TestCase):
     def test_fatal_failure_alerts_user(self):
-        with patch.object(g, "collect", side_effect=RuntimeError("网络失败")), patch.object(g, "send_alert") as alert:
+        with patch.object(g, "collect", side_effect=RuntimeError("网络失败")), \
+             patch.object(g, "lark_cli_preflight", return_value=None), \
+             patch.object(g, "send_alert") as alert:
             with self.assertRaises(RuntimeError):
                 g.run()
         alert.assert_called_once()
         self.assertIn("网络失败", alert.call_args.args[0])
+
+    def test_placeholder_updated_with_error_card_when_pipeline_fails(self):
+        with patch.dict(os.environ, {"DIGEST_PUSH_CHAT_ID": "oc_chat"}), \
+             patch.object(g, "lark_cli_preflight", return_value=None), \
+             patch.object(g, "sync_tag_groups", return_value=([], [])), \
+             patch.object(g, "send_placeholder_card", return_value="om_1"), \
+             patch.object(g, "collect", side_effect=RuntimeError("全部超时")), \
+             patch.object(g, "update_placeholder_card") as update, \
+             patch.object(g, "send_alert"), \
+             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(RuntimeError):
+                g.run()
+        update.assert_called_once()
+        self.assertEqual(update.call_args.args[0], "om_1")
+        card = update.call_args.args[1]
+        dumped = json.dumps(card, ensure_ascii=False)
+        self.assertIn("生成失败", dumped)
+        self.assertIn("全部超时", dumped)
 
     def test_dry_run_never_alerts(self):
         with patch.object(g, "collect", side_effect=RuntimeError("网络失败")), patch.object(g, "send_alert") as alert:

@@ -379,5 +379,37 @@ class TestRun(unittest.TestCase):
         self.assertEqual(calls["news_start"], [])
 
 
+class TestStaleness(unittest.TestCase):
+    def make_items(self):
+        fresh = {
+            "name": "Anthropic", "ticker": "ANT", "market": "US", "has_data": True,
+            "week_start": "2026-12-21", "last_date": "2026-12-25", "change": 2.0,
+            "pct_series": [2.0], "trend": "本周上涨", "up_days": 3, "down_days": 2,
+        }
+        stale = {
+            "name": "智谱", "ticker": "02513.HK", "market": "HK", "has_data": True,
+            "week_start": "2026-12-14", "last_date": "2026-12-18", "change": 1.5,
+            "pct_series": [1.5], "trend": "本周上涨", "up_days": 2, "down_days": 3,
+        }
+        return [fresh, stale]
+
+    def test_older_week_is_marked_stale_and_rendered(self):
+        items = self.make_items()
+        s.mark_staleness(items, datetime.date(2026, 12, 26))
+        self.assertFalse(items[0]["stale"])
+        self.assertTrue(items[1]["stale"])
+        self.assertIn("本周数据未更新", items[1]["stale_note"])
+        self.assertEqual(s.describe_trend(items[1]), items[1]["stale_note"])
+        card = s.build_card(items, {"summary": "", "reasons": []}, NOW, START, END)
+        self.assertIn("本周数据未更新", json.dumps(card, ensure_ascii=False))
+        self.assertIn("本周数据未更新", s.plain_text(items, {}, NOW, START, END))
+
+    def test_too_old_data_marks_all_stale(self):
+        items = self.make_items()
+        s.mark_staleness(items, datetime.date(2027, 1, 20))
+        self.assertTrue(all(item["stale"] for item in items))
+        self.assertIn("陈旧", items[1]["stale_note"])
+
+
 if __name__ == "__main__":
     unittest.main()

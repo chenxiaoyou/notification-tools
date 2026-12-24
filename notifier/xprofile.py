@@ -120,8 +120,25 @@ def parse_fxtwitter(payload: Dict, handle: str) -> List[Dict]:
     return sorted(tweets, key=lambda item: item["created_ms"], reverse=True)
 
 
+class AccountNotFoundError(RuntimeError):
+    """账号不存在、已改名或接口明确返回查无此人（重试无意义）。"""
+
+
+def _is_account_missing(error: RuntimeError) -> bool:
+    text = str(error).lower()
+    if "user not found" in text:
+        return True
+    if "http 404" in text and re.search(r'"results"\s*:\s*\[\s*\]', text):
+        return True
+    return False
+
+
 def fetch_profile_tweets(handle: str, proxy: Optional[str] = None) -> List[Dict]:
-    """读取一个 X 账号最近几条推文；proxy 为空时自动探测本机代理。"""
+    """读取一个 X 账号最近几条推文；proxy 为空时自动探测本机代理。
+
+    FxTwitter 明确返回 User not found（或 404 + 空 results）时抛 AccountNotFoundError，
+    不再浪费时间尝试解析 x.com 页面（无登录态通常只能拿到 JS 空壳）。
+    """
     proxy = proxy if proxy is not None else detect_proxy()
     try:
         raw = fetch_text(
@@ -139,6 +156,10 @@ def fetch_profile_tweets(handle: str, proxy: Optional[str] = None) -> List[Dict]
             raise RuntimeError("FxTwitter 返回错误：code=%s" % payload.get("code"))
         return parse_fxtwitter(payload, handle)
     except (RuntimeError, ValueError) as api_error:
+        if isinstance(api_error, RuntimeError) and _is_account_missing(api_error):
+            raise AccountNotFoundError(
+                "@%s 不存在或已改名（%s）。请在配置里更新账号后重试。" % (handle, api_error)
+            ) from None
         try:
             html_text = fetch_text(
                 "https://x.com/%s" % handle,

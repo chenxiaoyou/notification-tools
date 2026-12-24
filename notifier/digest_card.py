@@ -112,6 +112,19 @@ def build_placeholder_card(now: datetime) -> Dict[str, Any]:
     )
 
 
+def build_error_card(now: datetime, message: str) -> Dict[str, Any]:
+    """占位卡发送后任务失败时，把占位卡更新为失败提示，避免一直停在「生成中」。"""
+    return feishu.make_card(
+        header_title(now) + " · 生成失败",
+        "本次未生成摘要，已通知管理员",
+        "red",
+        [
+            feishu.md("本次日报生成失败：%s" % md_escape(message)),
+            feishu.note("可稍后手动运行 ./run.sh groupdigest 重试"),
+        ],
+    )
+
+
 def _plain_group_lines(group: Dict[str, Any]) -> List[str]:
     out = [_group_label(group)]
     for item in group.get("announcements") or []:

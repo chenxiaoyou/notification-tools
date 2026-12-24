@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import datetime
 import io
+import os
 import unittest
 from unittest.mock import patch
 
@@ -109,6 +110,84 @@ class TestRecentWindow(unittest.TestCase):
         self.assertEqual(len(sent), 1)
         self.assertIn("thsottiaux:2", saved["codex"]["seen_ids"])
         self.assertNotIn("thsottiaux:30", saved["codex"]["seen_ids"])
+
+
+class TestAccountsAndFallback(unittest.TestCase):
+    def test_accounts_can_be_configured(self):
+        with patch.dict(os.environ, {"CODEX_X_HANDLES": "@thsottiaux, another"}, clear=False):
+            self.assertEqual([h for h, _ in c.accounts()], ["thsottiaux", "another"])
+        with patch.dict(os.environ, {"CODEX_X_HANDLES": ""}, clear=False):
+            self.assertEqual([h for h, _ in c.accounts()], ["thsottiaux"])
+
+    def test_parse_news_signals_filters_relevant_titles(self):
+        rss = """<?xml version="1.0" encoding="UTF-8"?>
+        <rss><channel>
+          <item><title>Codex usage reset is live now</title>
+            <link>https://news.example.com/1</link>
+            <pubDate>Thu, 24 Dec 2026 01:00:00 GMT</pubDate></item>
+          <item><title>Unrelated tech news</title>
+            <link>https://news.example.com/2</link>
+            <pubDate>Thu, 24 Dec 2026 01:00:00 GMT</pubDate></item>
+        </channel></rss>"""
+        signals = c.parse_news_signals(rss)
+        self.assertEqual(len(signals), 1)
+        self.assertEqual(signals[0].handle, "google-news")
+        self.assertTrue(signals[0].tweet_id.startswith("news-"))
+        self.assertEqual(signals[0].url, "https://news.example.com/1")
+        self.assertEqual(signals[0].kind, "completed")
+
+    def test_fetch_signals_falls_back_to_news_when_x_fails(self):
+        news = [c.Signal(handle="google-news", account="Google News 备用源", tweet_id="news-1",
+                         created=NOW, text="Codex reset announced", url="https://news.example.com/1",
+                         kind="general")]
+        with patch.dict(os.environ, {"CODEX_NEWS_FALLBACK": "1"}, clear=False), \
+             patch.object(c, "accounts", return_value=[("thsottiaux", "Tibo")]), \
+             patch.object(c, "fetch_profile_tweets", side_effect=RuntimeError("HTTP 404 User not found")), \
+             patch.object(c, "fetch_news_signals", return_value=news) as fallback, \
+             contextlib.redirect_stderr(io.StringIO()):
+            signals = c.fetch_signals()
+        self.assertEqual(signals, news)
+        fallback.assert_called_once()
+
+    def test_fetch_signals_raises_when_fallback_disabled(self):
+        with patch.dict(os.environ, {"CODEX_NEWS_FALLBACK": "0"}, clear=False), \
+             patch.object(c, "accounts", return_value=[("thsottiaux", "Tibo")]), \
+             patch.object(c, "fetch_profile_tweets", side_effect=RuntimeError("HTTP 404 User not found")), \
+             patch.object(c, "fetch_news_signals") as fallback, \
+             contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(RuntimeError):
+                c.fetch_signals()
+        fallback.assert_not_called()
+
+
+class TestRelevanceGuards(unittest.TestCase):
+    def test_noise_reset_phrases_are_not_relevant(self):
+        self.assertFalse(c.is_relevant(
+            "thsottiaux",
+            "Sound on. You can now generate sound for all your animation work, game dev, podcasts, "
+            "videos, ... or just for fun (generating one for my reset button right now). Things were weirdly silent before."))
+        self.assertFalse(c.is_relevant("thsottiaux", "How to reset your password in settings"))
+        self.assertFalse(c.is_relevant("thsottiaux", "Click reset to restore the default theme"))
+
+    def test_real_reset_signals_still_relevant(self):
+        self.assertTrue(c.is_relevant("thsottiaux", "Codex usage reset is done"))
+        self.assertTrue(c.is_relevant("thsottiaux", "Reset landing tomorrow by 4pm PST."))
+        self.assertTrue(c.is_relevant("thsottiaux", "已重置，额度恢复"))
+        self.assertTrue(c.is_relevant("thsottiaux", "Resetting usage limits in 1 hour"))
+        self.assertFalse(c.is_relevant("thsottiaux", "Resetting the theme to default"))
+        self.assertEqual(c.classify("Reset landing tomorrow by 4pm PST."), "scheduled")
+
+    def test_ignored_tweet_ids_are_skipped(self):
+        tweets = [
+            {"id": "2135894450614550969", "created_ms": 1798000000000,
+             "text": "Codex usage reset is done", "url": "https://x.com/a/status/1"},
+            {"id": "2", "created_ms": 1798000000000,
+             "text": "Codex usage reset is done", "url": "https://x.com/a/status/2"},
+        ]
+        with patch.object(c, "accounts", return_value=[("thsottiaux", "Tibo")]), \
+             patch.object(c, "fetch_profile_tweets", return_value=tweets):
+            signals = c.fetch_signals()
+        self.assertEqual([s.tweet_id for s in signals], ["2"])
 
 
 if __name__ == "__main__":

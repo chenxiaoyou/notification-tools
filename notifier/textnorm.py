@@ -9,7 +9,7 @@ _FULLWIDTH["\u3000"] = " "
 _PUNCT_MAP = {
     "，": ",", "、": ",", "。": ".", "：": ":", "；": ";", "！": "!", "？": "?",
     "（": "(", "）": ")", "【": "[", "】": "]", "〔": "[", "〕": "]", "［": "[", "］": "]",
-    "《": "<", "》": ">", "〈": "<", "〉": ">", "“": '"', "”": '"',
+    "“": '"', "”": '"',
     "「": '"', "」": '"', "『": '"', "』": '"', "‘": "'", "’": "'", "￥": "¥",
 }
 _TRANS = {**{ord(k): v for k, v in _FULLWIDTH.items()}, **{ord(k): v for k, v in _PUNCT_MAP.items()}}
@@ -25,11 +25,13 @@ _TECH_TERMS = (
     "MiniMax", "DeepSeek", "Kimi", "GLM", "iPhone16", "iPhone", "Python", "Node.js",
     "lark-cli", "Feishu", "Lark", "AIHOT", "BYR",
 )
+_DOTFILE_TOKEN_RE = re.compile(r"(?<![\w/)])\.(?!\d)[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*")
+_WINPATH_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:\\[^\s]+")
 _CODE_PATTERNS = (
     re.compile(r"(?<![\w-])--[A-Za-z][A-Za-z0-9-]*"),
     re.compile(r"(?:~\/|\.\/)[A-Za-z0-9_./-]+"),
+    _DOTFILE_TOKEN_RE,
     re.compile(r"\b[A-Za-z0-9_-]+\.(?:py|json|md|example|sh|js|ts|yml|yaml|toml|env|log)\b"),
-    re.compile(r"(?<![\w/])\.env\b"),
     re.compile(r"(?<![A-Za-z0-9_])(?:brew\s+install|npm\s+(?:install|update|run)|pip\s+install|git\s+(?:clone|pull|push|commit|status|log)|python3?\s+[\w./-]+)(?:\s+[-\w./=@]+)*"),
     re.compile(r"\b[a-z]+(?:[A-Z][a-zA-Z0-9]*)+\b"),
     re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b"),
@@ -37,8 +39,14 @@ _CODE_PATTERNS = (
 )
 
 
-def _protect(text: str) -> Tuple[str, Dict[str, Tuple[str, str]]]:
-    """用单字符私用区占位保护代码、URL、HTML 标签与 Markdown 标记。"""
+_TIME_TOKEN_RE = re.compile(r"\d{1,2}:\d{1,2}(?::\d{1,2})?")
+_PLAIN_TOKEN_RE = re.compile(
+    r"(?:\.(?!\d)[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*|(?:~|\.)/[A-Za-z0-9_./-]+|[A-Za-z]:\\[^\s]+)"
+)
+
+
+def _protect(text: str, plain: bool = False) -> Tuple[str, Dict[str, Tuple[str, str]]]:
+    """用单字符私用区占位保护代码、URL、时间、HTML 标签与 Markdown 标记。"""
     tokens: Dict[str, Tuple[str, str]] = {}
     parts: List[str] = []
     counter = 0
@@ -54,15 +62,30 @@ def _protect(text: str) -> Tuple[str, Dict[str, Tuple[str, str]]]:
         parts.append(ch)
         return ch
 
+    # 时间/比例（7:30、1:1、12:00:05）与 URL/代码一样先保护，避免冒号被当成标点加空格；
+    # 纯文本里再保护 .state.json、.env.local 这类点文件和 ./path，避免被拆字
+    plain_alt = (
+        r"(?<![\w/)])\.(?!\d)[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*|"
+        r"(?<![\w/])(?:~|\.)/[A-Za-z0-9_./-]+|"
+    ) if plain else ""
     pattern = re.compile(
-        r"```[\s\S]*?```|`[^`\n]+`|https?://[^\s<>\"')，。、；：！？（）【】《》「」『』]+|<[^>]+>|\*\*|~~"
+        r"```[\s\S]*?```|`[^`\n]+`|https?://[^\s<>\"')，。、；：！？（）【】《》「」『』]+|"
+        r"(?<![\d:])\d{1,2}:\d{1,2}(?::\d{1,2})?(?![\d:])|"
+        r"(?<![A-Za-z0-9])[A-Za-z]:\\[^\s]+|" + plain_alt + r"<[^>]+>|\*\*|~~"
     )
     pos = 0
     for match in pattern.finditer(text):
         if match.start() > pos:
             parts.append(text[pos:match.start()])
         value = match.group(0)
-        if value.startswith("```") or value.startswith("`") or value.startswith("http"):
+        if (
+            value.startswith("```")
+            or value.startswith("`")
+            or value.startswith("http")
+            or _TIME_TOKEN_RE.fullmatch(value)
+            or _WINPATH_TOKEN_RE.fullmatch(value)
+            or (plain and _PLAIN_TOKEN_RE.fullmatch(value))
+        ):
             add(value, "code")
         else:
             add(value, "zero")
@@ -173,26 +196,49 @@ def _inline_code(text: str, tokens: Dict[str, Tuple[str, str]]) -> str:
     return text
 
 
+def _restore(text: str, tokens: Dict[str, Tuple[str, str]]) -> str:
+    for ch, (value, _kind) in tokens.items():
+        text = text.replace(ch, value)
+    return text
+
+
 def normalize_text(text: str) -> str:
-    """按 normalize-doc 规则规范化一段通知文本（保留 Markdown 与 HTML 标记）。"""
+    """按 normalize-doc 规则规范化一段 Markdown 通知文本（保留 Markdown 与 HTML 标记）。"""
     if not text or not isinstance(text, str):
         return text
     protected, tokens = _protect(text)
     converted = protected.translate(_TRANS)
+    # 先标记技术词/命令为行内代码，再按 token 类型补间距，避免 .env 之类被拆开
+    coded = _inline_code(converted, tokens)
+    spaced = _spacing(coded, tokens)
+    return _restore(spaced, tokens)
+
+
+def normalize_plain_text(text: str) -> str:
+    """规范化纯文本字段（卡片 plain_text 标题、post/text 消息）：不插入 Markdown 反引号。"""
+    if not text or not isinstance(text, str):
+        return text
+    protected, tokens = _protect(text, plain=True)
+    converted = protected.translate(_TRANS)
     spaced = _spacing(converted, tokens)
-    coded = _inline_code(spaced, tokens)
-    for ch, (value, _kind) in tokens.items():
-        coded = coded.replace(ch, value)
-    return coded
+    return _restore(spaced, tokens)
 
 
 def normalize_payload(payload: Any) -> Any:
-    """递归规范化飞书消息 payload 里的文本字段（content / text / title）。"""
+    """递归规范化飞书消息 payload 里的文本字段（content / text / title）。
+
+    只有 tag=markdown 的元素按 Markdown 规则处理（含技术词行内代码）；
+    plain_text 标题、text/a 元素、纯文本消息只做全角/标点/间距规范化。
+    """
     if isinstance(payload, dict):
+        tag = payload.get("tag")
         out: Dict[str, Any] = {}
         for key, value in payload.items():
             if key in ("content", "text", "title") and isinstance(value, str):
-                out[key] = normalize_text(value)
+                if tag == "markdown":
+                    out[key] = normalize_text(value)
+                else:
+                    out[key] = normalize_plain_text(value)
             else:
                 out[key] = normalize_payload(value)
         return out

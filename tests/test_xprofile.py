@@ -62,6 +62,27 @@ class TestFetchProfileTweets(unittest.TestCase):
         self.assertEqual(tweets, [{"id": "1"}])
         mock_parse.assert_called_once_with("<html>", "thsottiaux")
 
+    def test_marks_account_not_found_without_html_retry(self):
+        not_found = (
+            '请求 https://api.fxtwitter.com/2/profile/thsottiaux/statuses?count=20 失败：'
+            'HTTP 404 {"code":404,"message":"User not found"}'
+        )
+        with patch.object(x, "fetch_text", side_effect=[RuntimeError(not_found)]) as mock_fetch:
+            with self.assertRaises(x.AccountNotFoundError) as ctx:
+                x.fetch_profile_tweets("thsottiaux", proxy=None)
+        self.assertEqual(mock_fetch.call_count, 1)
+        self.assertIn("更新账号", str(ctx.exception))
+
+    def test_marks_empty_404_results_as_account_missing(self):
+        not_found = (
+            '请求 https://api.fxtwitter.com/2/profile/thsottiaux/statuses?count=20 失败：'
+            'HTTP 404 {"code":404,"results":[],"cursor":{"top":null,"bottom":null}}'
+        )
+        with patch.object(x, "fetch_text", side_effect=[RuntimeError(not_found)]) as mock_fetch:
+            with self.assertRaises(x.AccountNotFoundError):
+                x.fetch_profile_tweets("thsottiaux", proxy=None)
+        self.assertEqual(mock_fetch.call_count, 1)
+
     def test_reports_both_failures(self):
         with patch.object(x, "fetch_text", side_effect=[RuntimeError("Fx 挂了"), RuntimeError("X 页面挂了")]):
             with self.assertRaises(RuntimeError) as ctx:

@@ -1,4 +1,4 @@
-"""「coding plan」标签下四个飞书群的消息摘要（AI 总结），汇总成一张飞书卡片。"""
+"""「coding plan」标签下飞书群（配置见 groupdigest.json）的消息摘要（AI 总结），汇总成一张飞书卡片。"""
 from __future__ import annotations
 
 import difflib
@@ -24,10 +24,11 @@ from . import feishu, state
 from .config import ConfigError, PROJECT_ROOT, WEEKDAYS, get, md_escape, now_beijing
 from .httpclient import USER_AGENT
 from .textnorm import normalize_payload, normalize_text
+from .util import cut
 from .digest_card import (
     SECTIONS, WINDOW_HOURS, _CITE_POINT_RE, _group_block, _group_label, _md_point,
-    _plain_group_lines, build_card, build_fallback_text, build_placeholder_card,
-    header_title, preview, window_hours,
+    _plain_group_lines, build_card, build_error_card, build_fallback_text,
+    build_placeholder_card, header_title, preview, window_hours,
 )
 
 GROUPS: Tuple[Tuple[str, str, str], ...] = (
@@ -135,10 +136,6 @@ _NORM_RE = re.compile(r"[\s，。,.!?！？；;：:、\-—（）()\[\]【】]")
 _CITE_STRIP_RE = re.compile(r"\s*[（(]\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}[^（）()]*[)）]\s*$")
 
 
-def cut(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[: limit - 1] + "…"
-
-
 def group_specs() -> List[Dict[str, Any]]:
     configured = get("DIGEST_GROUPS_FILE")
     if not configured:
@@ -199,6 +196,48 @@ def _parse_json_output(text: str) -> Dict[str, Any]:
         return json.loads(text[start:])
     except ValueError as e:
         raise RuntimeError("lark-cli 返回的 JSON 无法解析：%s" % e) from None
+
+
+KEYCHAIN_FIX_HINT = (
+    "lark-cli 无法读取本机凭证（keychain not initialized）：cron/后台会话通常访问不到 macOS 钥匙串。\n"
+    "  修复方式（任选其一）：\n"
+    "  1) 在交互式终端执行 \`lark-cli config keychain-downgrade\`（官方支持，钥匙串条目保留为冷备份）；\n"
+    "  2) 改用 LaunchAgent 运行定时任务：\`./run.sh schedule --install-launchd\`。"
+)
+
+
+def _lark_error_hint(detail: str) -> str:
+    text = (detail or "").strip()
+    if "keychain" in text.lower():
+        return KEYCHAIN_FIX_HINT + "\n原始错误：" + cut(text, 200)
+    return cut(text, 300)
+
+
+def lark_cli_preflight(require_user: bool = True) -> None:
+    """检查 lark-cli 可执行且凭证可读；失败时抛出带修复提示的 RuntimeError。"""
+    try:
+        proc = subprocess.run([lark_cli_path(), "auth", "status"], capture_output=True, text=True,
+                              timeout=20, env=_lark_env())
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("lark-cli auth status 超时（20 秒）") from None
+    except OSError as e:
+        raise RuntimeError("无法执行 lark-cli：%s" % e) from None
+    if proc.returncode != 0:
+        raise RuntimeError(_lark_error_hint(proc.stderr or proc.stdout or "auth status 失败"))
+    try:
+        payload = _parse_json_output(proc.stdout)
+    except RuntimeError as e:
+        raise RuntimeError("lark-cli auth status 返回异常：%s" % cut(str(e), 200)) from None
+    identities = payload.get("identities") if isinstance(payload, dict) else None
+    if not isinstance(identities, dict):
+        raise RuntimeError("lark-cli auth status 没有返回 identities：%s" % cut(proc.stdout, 200))
+    if require_user:
+        user = identities.get("user") or {}
+        if not (user.get("available") or user.get("status") == "ready"):
+            raise RuntimeError(
+                "lark-cli 用户身份未就绪（%s），请执行 \`lark-cli auth login --recommend\` 重新授权。"
+                % cut(str(user.get("message") or user.get("status") or "未知状态"), 120)
+            )
 
 
 def fetch_messages(chat_id: str, start: datetime, end: datetime) -> List[Dict[str, Any]]:
@@ -793,7 +832,7 @@ def summarize(results: List[Dict[str, Any]], start: datetime, end: datetime,
             group["points"] = list(hit["points"])[: total_points_limit(int(group.get("count") or 0))]
             cached_ann = hit.get("announcements")
             group["announcements"] = list(cached_ann) if isinstance(cached_ann, list) else (
-                [_fallback_announcement(entry["text"]) for entry in (group.get("official") or [])[:2]])
+                [_fallback_announcement(entry["text"]) for entry in (group.get("official") or [])[-2:]])
             group["cached"] = True
         else:
             group["cached"] = False
@@ -845,7 +884,7 @@ def summarize(results: List[Dict[str, Any]], start: datetime, end: datetime,
             points = list(data.get("points") or [])[:limit]
             announcements = [str(x) for x in (data.get("announcements") or []) if str(x).strip()]
             if group.get("official"):
-                announcements = announcements[:2] or [_fallback_announcement(e["text"]) for e in group["official"][:2]]
+                announcements = announcements[:2] or [_fallback_announcement(e["text"]) for e in group["official"][-2:]]
             else:
                 announcements = []
             group["announcements"] = announcements
@@ -1075,6 +1114,19 @@ def record_success(now: datetime) -> None:
         print("记录日报成功状态失败：%s" % e, file=sys.stderr)
 
 
+def sync_groups() -> int:
+    """手动按标签核对并更新 groupdigest.json（自动同步默认已关闭）。"""
+    lark_cli_preflight(require_user=True)
+    specs, changes = sync_tag_groups(write=True)
+    if changes:
+        text = "；".join(changes)
+        print("标签群配置已更新：" + text)
+        send_alert("日报群配置已按标签更新：" + text)
+    else:
+        print("标签群配置与当前一致，无需更新（%d 个群）" % len(specs))
+    return 0
+
+
 def check_config() -> int:
     problems: List[str] = []
     print("coding plan 日报配置检查：")
@@ -1096,6 +1148,12 @@ def check_config() -> int:
         print("  ✓ lark-cli：%s" % lark_cli_path())
     except Exception as e:
         problems.append(str(e))
+    else:
+        try:
+            lark_cli_preflight(require_user=True)
+            print("  ✓ lark-cli 凭证：用户身份可用")
+        except Exception as e:
+            problems.append(str(e))
     if get("FEISHU_WEBHOOK") or get("DIGEST_PUSH_CHAT_ID"):
         print("  ✓ 推送目标：%s" % ("占位卡+更新（chat_id）" if get("DIGEST_PUSH_CHAT_ID") else "Webhook"))
     else:
@@ -1195,6 +1253,13 @@ def _build_metrics(results: List[Dict[str, Any]], metrics: Dict[str, Any], start
     metrics["duration_ms"] = int((time.time() - started) * 1000)
 
 
+def _autosync_enabled() -> bool:
+    # 默认关闭：自动改写受版本控制的 groupdigest.json 会让工作区变脏；
+    # 需要自动同步时显式设 DIGEST_GROUP_AUTOSYNC=1，或手动运行 groupdigest --sync-groups
+    value = (get("DIGEST_GROUP_AUTOSYNC", "0") or "0").strip().lower()
+    return value not in ("0", "false", "no", "off")
+
+
 def _run(dry_run: bool) -> int:
     started = time.time()
     now = now_beijing()
@@ -1203,12 +1268,15 @@ def _run(dry_run: bool) -> int:
         "started_at": now.isoformat(timespec="seconds"),
         "window_hours": window_hours(), "llm_calls": [],
     }
+    if not dry_run:
+        lark_cli_preflight(require_user=True)
     tag_changes: List[str] = []
-    try:
-        _specs, tag_changes = sync_tag_groups(write=not dry_run)
-    except Exception as e:
-        print("标签群核对失败（继续使用现有配置）：%s" % e, file=sys.stderr)
-        tag_changes = []
+    if _autosync_enabled():
+        try:
+            _specs, tag_changes = sync_tag_groups(write=not dry_run)
+        except Exception as e:
+            print("标签群核对失败（继续使用现有配置）：%s" % e, file=sys.stderr)
+            tag_changes = []
     if tag_changes:
         metrics["tag_changes"] = tag_changes
         print("标签群配置变化：%s" % "；".join(tag_changes), file=sys.stderr)
@@ -1220,6 +1288,20 @@ def _run(dry_run: bool) -> int:
             placeholder_id = send_placeholder_card(now)
         except Exception as e:
             print("占位卡发送失败，改为直接推送最终卡片：%s" % e, file=sys.stderr)
+    try:
+        return _deliver(now, start, dry_run, metrics, placeholder_id, started)
+    except Exception as e:
+        if placeholder_id and not dry_run:
+            try:
+                update_placeholder_card(placeholder_id, build_error_card(now, cut(str(e), 200)))
+                print("已把占位卡更新为失败提示", file=sys.stderr)
+            except Exception as update_error:
+                print("占位卡更新为失败卡片也失败：%s" % update_error, file=sys.stderr)
+        raise
+
+
+def _deliver(now: datetime, start: datetime, dry_run: bool, metrics: Dict[str, Any],
+             placeholder_id: str, started: float) -> int:
     results = collect(now, start)
     failed = [r for r in results if r.get("error")]
     if len(failed) == len(results):
@@ -1260,7 +1342,7 @@ def _run(dry_run: bool) -> int:
 def run(dry_run: bool = False) -> int:
     try:
         return _run(dry_run)
-    except (ConfigError, feishu.FeishuError, RuntimeError) as e:
+    except Exception as e:
         if not dry_run:
             send_alert("本次日报未推送：%s" % cut(str(e), 300))
         raise

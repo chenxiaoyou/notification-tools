@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 
 from . import feishu
 from .config import WEEKDAYS, md_escape, now_beijing
+from .util import cut
 
 HOT_URL = "https://aihot.news/api/v1/hot-topics"
 STORY_URL = "https://aihot.news/api/v1/stories/{public_id}"
@@ -57,10 +58,6 @@ def http_get(url, retries=3, timeout=20):
             if attempt < retries:
                 time.sleep(2 * attempt)
     raise RuntimeError(f"请求失败, 已重试 {retries} 次: {url} ({last})")
-
-
-def cut(text, limit):
-    return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
 def clean_digest(text):

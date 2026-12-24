@@ -30,6 +30,7 @@ from . import feishu
 from .config import BEIJING, WEEKDAYS, md_escape, now_beijing
 from .groupdigest import call_llm
 from .httpclient import detect_proxy, fetch_text
+from .util import cut as _cut
 
 SINA_KLINE_URL = (
     "https://stock.finance.sina.com.cn/usstock/api/json_v2.php/"
@@ -69,7 +70,6 @@ STOCKS: Tuple[Stock, ...] = (
 MARKETS: Tuple[Tuple[str, str, str], ...] = (
     ("US", "美股", "$"),
     ("HK", "港股", "HK$"),
-    ("CN", "A 股", "¥"),
 )
 MARKET_LABELS = {code: label for code, label, _symbol in MARKETS}
 
@@ -88,10 +88,6 @@ def _num(value: Any) -> Optional[float]:
         return float(value)
     except (TypeError, ValueError):
         return None
-
-
-def _cut(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 def parse_sina_bars(text: str) -> List[Dict[str, Any]]:
@@ -141,11 +137,22 @@ def parse_tencent_bars(text: str, symbol: str) -> List[Dict[str, Any]]:
     return bars[-KLINE_BARS:]
 
 
+def _fetch_text(url: str, timeout: int = 20) -> str:
+    """行情接口先直连，失败时再走探测到的代理，策略与新闻抓取保持接近。"""
+    try:
+        return fetch_text(url, timeout=timeout)
+    except RuntimeError:
+        proxy = detect_proxy()
+        if proxy:
+            return fetch_text(url, proxy=proxy, timeout=timeout, retries=1)
+        raise
+
+
 def fetch_bars(stock: Stock) -> List[Dict[str, Any]]:
     if stock.market == "US":
-        text = fetch_text(SINA_KLINE_URL % stock.symbol, timeout=20)
+        text = _fetch_text(SINA_KLINE_URL % stock.symbol)
         return parse_sina_bars(text)
-    text = fetch_text(TENCENT_KLINE_URL % stock.symbol, timeout=20)
+    text = _fetch_text(TENCENT_KLINE_URL % stock.symbol)
     return parse_tencent_bars(text, stock.symbol)
 
 
@@ -313,6 +320,41 @@ def build_items(trends: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
         item.update(trends.get(stock.name) or weekly_summary([]))
         items.append(item)
     return items
+
+
+def mark_staleness(items: List[Dict[str, Any]], today: date) -> None:
+    """标记本周行情缺失/陈旧的标的，避免把旧一周数据当成本周展示。"""
+    active = [item for item in items if item.get("has_data") and item.get("week_start")]
+    for item in items:
+        item["stale"] = False
+        item["stale_note"] = ""
+    if not active:
+        return
+    latest_week = max(str(item["week_start"]) for item in active)
+    latest_date = max(str(item["last_date"]) for item in active)
+    try:
+        latest_day = date.fromisoformat(latest_date)
+    except ValueError:
+        latest_day = None
+    if latest_day is not None and (today - latest_day).days > 10:
+        for item in active:
+            item["stale"] = True
+            item["stale_note"] = "行情数据陈旧（最近 %s）" % item["last_date"]
+        return
+    for item in active:
+        note = ""
+        if str(item["week_start"]) < latest_week:
+            note = "本周数据未更新（最近 %s）" % item["last_date"]
+        elif latest_day is not None:
+            try:
+                lag = (latest_day - date.fromisoformat(str(item["last_date"]))).days
+            except ValueError:
+                lag = 0
+            if lag > 5:
+                note = "数据未更新（最近 %s）" % item["last_date"]
+        if note:
+            item["stale"] = True
+            item["stale_note"] = note
 
 
 def build_analysis_messages(
@@ -514,6 +556,8 @@ def trend_line(item: Dict[str, Any]) -> str:
 def describe_trend(item: Dict[str, Any]) -> str:
     if not item["has_data"]:
         return "暂无行情数据"
+    if item.get("stale_note"):
+        return str(item["stale_note"])
     if item["change"] is None:
         return "数据不足，无法计算周涨跌"
     parts = ["本周 %+.2f%%" % item["change"]]
@@ -548,6 +592,8 @@ def row_md(item: Dict[str, Any]) -> str:
     detail = trend_line_md(item)
     if detail:
         lines.append(detail)
+    if item.get("stale_note"):
+        lines.append("<font color='orange'>%s</font>" % md_escape(item["stale_note"]))
     return "\n".join(lines)
 
 
@@ -605,6 +651,8 @@ def plain_text(
             detail = trend_line(item)
             if detail:
                 lines.append("  " + detail)
+            if item.get("stale_note"):
+                lines.append("  " + str(item["stale_note"]))
     if reasons:
         lines.extend(["", "原因分析"])
         for entry in reasons:
@@ -616,10 +664,12 @@ def plain_text(
 
 def run(dry_run: bool = False) -> int:
     """抓取行情与新闻、生成原因分析并推送周报；dry_run 只打印预览。"""
+    now = now_beijing()
     items = build_items(collect_trends())
     active = [item for item in items if item["has_data"] and item["week_start"]]
     if not active:
         raise RuntimeError("没有取到任何股价行情")
+    mark_staleness(items, now.date())
     start = max(date.fromisoformat(item["week_start"]) for item in active)
     end = max(date.fromisoformat(item["last_date"]) for item in active)
     news_by_name = fetch_all_news(STOCKS, start)
@@ -628,7 +678,6 @@ def run(dry_run: bool = False) -> int:
     except Exception as e:
         print("原因分析失败：%s" % e, file=sys.stderr)
         analysis = {"summary": "", "reasons": []}
-    now = now_beijing()
     if dry_run:
         print("[dry-run] 只打印预览, 不发送")
         print(plain_text(items, analysis, now, start, end))

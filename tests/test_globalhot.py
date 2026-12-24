@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import re
@@ -842,6 +843,32 @@ class TestRunIntegration(unittest.TestCase):
         self.assertEqual(rc, 0)
         mock_text.assert_called_once()
         mock_card.assert_not_called()
+
+
+class TestSaveAndPrefilter(unittest.TestCase):
+    def test_save_daily_preserves_other_state_keys(self):
+        store = {"reminder": {"x": 1}, "hotdaily": {"old": True}}
+        def load():
+            return json.loads(json.dumps(store))
+        def save(data):
+            store.clear()
+            store.update(json.loads(json.dumps(data)))
+        with patch.object(g.state, "locked", side_effect=lambda: contextlib.nullcontext()), \
+             patch.object(g.state, "load", side_effect=load), \
+             patch.object(g.state, "save", side_effect=save):
+            g._save_daily({"last_sent_date": "2026-12-24"})
+        self.assertEqual(store["reminder"], {"x": 1})
+        self.assertEqual(store["hotdaily"], {"last_sent_date": "2026-12-24"})
+
+    def test_unrelated_titles_stay_in_separate_clusters(self):
+        items = [
+            g.Item("微博", "cn", 1, "苹果发布新款手机", "https://a", hot=100, category="AI与科技"),
+            g.Item("知乎", "cn", 2, "地震救援最新进展", "https://b", hot=90, category="突发事件"),
+        ]
+        for item in items:
+            item.rel = 1.0
+        clusters = g.build_clusters(items)
+        self.assertEqual(len(clusters), 2)
 
 
 if __name__ == "__main__":

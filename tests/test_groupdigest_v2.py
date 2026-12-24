@@ -179,12 +179,14 @@ class TestPlaceholderAndConfig(unittest.TestCase):
         env = {"DIGEST_LLM_BASE_URL": "https://llm.example.com/v1", "DIGEST_LLM_API_KEY": "test-key",
                "FEISHU_WEBHOOK": "https://open.feishu.cn/open-apis/bot/v2/hook/xxx"}
         with patch.dict(os.environ, env, clear=False), patch.object(g, "lark_cli_path", return_value="/bin/lark-cli"), \
+             patch.object(g, "lark_cli_preflight", return_value=None), \
              contextlib.redirect_stdout(io.StringIO()) as out:
             rc = g.check_config()
         self.assertEqual(rc, 0)
         self.assertIn("配置检查通过", out.getvalue())
         with patch.dict(os.environ, {"DIGEST_LLM_BASE_URL": "", "DIGEST_LLM_API_KEY": ""}, clear=False), \
              patch.object(g, "lark_cli_path", return_value="/bin/lark-cli"), \
+             patch.object(g, "lark_cli_preflight", return_value=None), \
              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             rc2 = g.check_config()
         self.assertEqual(rc2, 2)
@@ -205,6 +207,34 @@ class TestPlaceholderAndConfig(unittest.TestCase):
         call = metrics["llm_calls"][0]
         self.assertEqual(call["reasoning_tokens"], 0)
         self.assertAlmostEqual(call["list_cost_usd"], 0.0012)
+
+
+class TestAutosyncDefaults(unittest.TestCase):
+    def test_autosync_off_by_default(self):
+        with patch.dict(os.environ, {"DIGEST_GROUP_AUTOSYNC": ""}, clear=False):
+            self.assertFalse(g._autosync_enabled())
+        with patch.dict(os.environ, {"DIGEST_GROUP_AUTOSYNC": "1"}, clear=False):
+            self.assertTrue(g._autosync_enabled())
+
+    def test_manual_sync_groups_reports_and_alerts(self):
+        with patch.object(g, "lark_cli_preflight", return_value=None), \
+             patch.object(g, "sync_tag_groups", return_value=(["A"], ["新增群：X"])), \
+             patch.object(g, "send_alert") as alert, \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = g.sync_groups()
+        self.assertEqual(rc, 0)
+        self.assertIn("新增群：X", out.getvalue())
+        alert.assert_called_once()
+
+    def test_manual_sync_groups_no_changes(self):
+        with patch.object(g, "lark_cli_preflight", return_value=None), \
+             patch.object(g, "sync_tag_groups", return_value=(["A"], [])), \
+             patch.object(g, "send_alert") as alert, \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = g.sync_groups()
+        self.assertEqual(rc, 0)
+        self.assertIn("无需更新", out.getvalue())
+        alert.assert_not_called()
 
 
 class TestSortResults(unittest.TestCase):

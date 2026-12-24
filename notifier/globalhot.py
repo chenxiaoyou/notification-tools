@@ -1008,8 +1008,13 @@ def build_clusters(items: List[Item]) -> List[Cluster]:
     cjk_flags = [_has_cjk(it.title) for it in items]
     sims = [[0.0] * n for _ in range(n)]
     edges = []
+    token_sets = [set(vector) for vector in vectors]
+    uni_sets = [set(vector) for vector in uni_vectors]
     for i in range(n):
         for j in range(i + 1, n):
+            # 没有任何共享 token 的标题对相似度必为 0，跳过昂贵的余弦/LCS 计算
+            if not (token_sets[i] & token_sets[j]) and not (uni_sets[i] & uni_sets[j]):
+                continue
             sim = _pair_similarity(i, j, vectors, uni_vectors, norms, cjk_flags)
             if cjk_flags[i] or cjk_flags[j]:
                 blocked = _looks_like_subject_swap(norms[i], norms[j]) or _looks_like_subject_swap_en(items[i].title, items[j].title)
@@ -1725,9 +1730,11 @@ def build_card(now: datetime, cn_sel: List[Cluster], intl_sel: List[Cluster]) ->
         tail = line_tail(c)
         return prefix + line_title(rank, c, tail) + tail
 
+    cn_lines = "\n".join(card_line(i, c) for i, c in enumerate(cn_sel[:10], 1)) or "（暂无）"
+    intl_lines = "\n".join(card_line(i, c) for i, c in enumerate(intl_sel[:10], 1)) or "（暂无）"
     elements = [
-        feishu.md("**国内热点 TOP 10**\n" + "\n".join(card_line(i, c) for i, c in enumerate(cn_sel[:10], 1))),
-        feishu.md("**海外热点 TOP 10**\n" + "\n".join(card_line(i, c) for i, c in enumerate(intl_sel[:10], 1))),
+        feishu.md("**国内热点 TOP 10**\n" + cn_lines),
+        feishu.md("**海外热点 TOP 10**\n" + intl_lines),
     ]
     subtitle = "%s 周%s · %s 播报" % (now.strftime("%Y-%m-%d"), WEEKDAYS[now.weekday()], now.strftime("%H:%M"))
     card = feishu.make_card("全球社媒热点日报", subtitle, "blue", elements)
@@ -1796,11 +1803,19 @@ def _print_preview(results: List[SourceResult], cn_sel: List[Cluster], intl_sel:
 # ---------------------------------------------------------------------------
 
 def run(dry_run: bool = False, force: bool = False) -> int:
-    if dry_run:
-        # dry-run 不写状态，也不去创建/截断 .state.json.lock
-        return _run(dry_run=True, force=force)
-    with state.locked():
-        return _run(dry_run=dry_run, force=force)
+    # 不在整个抓取/翻译/聚类期间持有状态锁；只在读取与保存时短暂加锁
+    return _run(dry_run=dry_run, force=force)
+
+
+def _save_daily(daily: Dict) -> None:
+    """只更新 hotdaily 这一段状态，锁内重新读取再写回，避免覆盖其它任务的改动。"""
+    try:
+        with state.locked():
+            data = state.load()
+            data[STATE_KEY] = daily
+            state.save(data)
+    except OSError as e:
+        print("保存热点日报状态失败：%s" % e, file=sys.stderr)
 
 
 def _run(dry_run: bool = False, force: bool = False) -> int:
@@ -1851,8 +1866,7 @@ def _run(dry_run: bool = False, force: bool = False) -> int:
     daily["translations"] = cache
     daily["last_sources"] = {r.name: r.status for r in results}
     daily["last_failed_sources"] = [r.name for r in results if not r.items]
-    st[STATE_KEY] = daily
-    state.save(st)
+    _save_daily(daily)
     print("全球热点日报：已发送 %s" % today)
     _print_preview(results, cn_sel, intl_sel, card, trans)
     return 0

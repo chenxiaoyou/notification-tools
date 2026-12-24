@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 
 from . import feishu
 from .config import WEEKDAYS, md_escape, now_beijing
+from .util import cut
 
 FEED_URL = "https://bbs.byr.cn/rss/topten"
 ARTICLE_API = "https://bbs.byr.cn/n/b/article/{board}/{aid}.json"
@@ -83,10 +84,6 @@ def body_lines(lines):
             quoted = False
         body.append(line)
     return body
-
-
-def cut(text, limit):
-    return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
 def clean_excerpt_line(line):

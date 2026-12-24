@@ -355,6 +355,7 @@ class TestRun(unittest.TestCase):
         stack.enter_context(patch.object(g, "call_llm", side_effect=fake_llm))
         stack.enter_context(patch.object(g.feishu, "send_card", side_effect=fake_send))
         stack.enter_context(patch.object(g, "sync_tag_groups", return_value=([], [])))
+        stack.enter_context(patch.object(g, "lark_cli_preflight", return_value=None))
         stack.enter_context(patch.object(g, "record_success", return_value=None))
         stack.enter_context(patch.object(g, "send_alert", side_effect=lambda m: calls["alerts"].append(m)))
         stack.enter_context(patch.object(g, "load_cache", side_effect=lambda: dict(cache_store)))

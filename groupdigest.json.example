@@ -24,6 +24,12 @@
       "title": "OpenCode 交流群（3群）",
       "chat_id": "oc_2be33de2e0560d10ff97e25851318c6b",
       "official_senders": []
+    },
+    {
+      "name": "StepFun",
+      "title": "阶跃大模型开发者群",
+      "chat_id": "oc_470d15dc850146fd761132f94ea159e3",
+      "official_senders": []
     }
   ],
   "watch_keywords": [
@@ -39,5 +45,6 @@
     "恢复",
     "故障",
     "宕机"
-  ]
+  ],
+  "watch_exclude_keywords": []
 }

@@ -74,6 +74,14 @@ def run(dry_run: bool = False) -> int:
     err, expiry = _auth_refresh_expiry()
     if err:
         print("检查 lark-cli 凭证失败：%s" % err, file=sys.stderr)
+        msg = "无法读取 lark-cli 凭证：%s" % err
+        if "keychain" in err.lower():
+            msg += ("（修复：在交互式终端执行 lark-cli config keychain-downgrade，"
+                    "或改用 ./run.sh schedule --install-launchd）")
+        problems.append(msg)
+        if not dry_run and health.get("auth_alert_date") != today:
+            send_alert(msg)
+            health["auth_alert_date"] = today
     elif expiry is not None:
         if expiry.tzinfo is None:
             expiry = expiry.replace(tzinfo=now.tzinfo)
