@@ -4,6 +4,7 @@
 用法:
     python3 notify.py byr [--dry-run]
     python3 notify.py aihot [--dry-run]
+    python3 notify.py stocks [--dry-run]
     python3 notify.py zcode [--dry-run] [--force]
     python3 notify.py codex [--dry-run] [--force]
     python3 notify.py remind [start|end] [--dry-run] [--force]
@@ -26,6 +27,7 @@ from notifier import globalhot as hot_task
 from notifier import groupdigest as groupdigest_task
 from notifier import reminder as reminder_task
 from notifier import selftest as selftest_task
+from notifier import stocks as stocks_task
 from notifier import zcode as zcode_task
 from notifier.config import ConfigError, load_env, require_webhook
 from notifier.feishu import FeishuError
@@ -33,6 +35,7 @@ from notifier.feishu import FeishuError
 HELP = {
     "byr": "推送北邮人论坛十大热门话题（每天 11:00 定时）",
     "aihot": "推送 AIHOT 热点榜前 5 名（每天 11:00 定时）",
+    "stocks": "推送大模型厂商股价周报（每周六 10:00 定时）",
     "zcode": "检查 @zcode_ai 是否有智谱鸡蛋可领",
     "codex": "检查 @thsottiaux 是否有 Codex 重置动态",
     "remind": "发送日程提醒：start 时段开始提醒，end 0:00 今日收尾与睡觉提醒（默认）",
@@ -45,7 +48,7 @@ HELP = {
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="个人飞书通知工具：BYR 十大、AIHOT 热点榜、智谱鸡蛋、Codex 重置、全球热点日报、coding plan 日报、日程提醒"
+        description="个人飞书通知工具：BYR 十大、AIHOT 热点榜、大模型厂商股价周报、智谱鸡蛋、Codex 重置、全球热点日报、coding plan 日报、日程提醒"
     )
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_text in HELP.items():
@@ -82,6 +85,8 @@ def main(argv=None) -> int:
             return byr_task.run(dry_run=args.dry_run)
         if args.command == "aihot":
             return aihot_task.run(dry_run=args.dry_run)
+        if args.command == "stocks":
+            return stocks_task.run(dry_run=args.dry_run)
         if args.command == "zcode":
             return zcode_task.run(dry_run=args.dry_run, force=args.force)
         if args.command == "codex":
