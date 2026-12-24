@@ -272,11 +272,11 @@ def parse_news(xml_text: str, week_start: date) -> List[Dict[str, str]]:
     return items
 
 
-def fetch_news(stock: Stock, week_start: date) -> List[Dict[str, str]]:
+def fetch_news(stock: Stock, week_start: date, proxy: Optional[str] = None) -> List[Dict[str, str]]:
     query = quote_plus("%s when:%dd" % (stock.name, NEWS_DAYS))
     text = fetch_text(
         NEWS_URL % query,
-        proxy=detect_proxy(),
+        proxy=proxy if proxy is not None else detect_proxy(),
         timeout=15,
         retries=2,
     )
@@ -285,8 +285,9 @@ def fetch_news(stock: Stock, week_start: date) -> List[Dict[str, str]]:
 
 def fetch_all_news(stocks: Tuple[Stock, ...], week_start: date) -> Dict[str, List[Dict[str, str]]]:
     news: Dict[str, List[Dict[str, str]]] = {}
+    proxy = detect_proxy()  # 探测一次即可，避免每只股票都起一个 scutil 子进程
     with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
-        futures = {pool.submit(fetch_news, stock, week_start): stock for stock in stocks}
+        futures = {pool.submit(fetch_news, stock, week_start, proxy): stock for stock in stocks}
         for future, stock in futures.items():
             try:
                 news[stock.name] = future.result()

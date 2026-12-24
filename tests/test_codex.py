@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import gzip
 import io
-import os
+import json
 import unittest
 from unittest.mock import patch
 
@@ -16,14 +17,66 @@ NOW = datetime.datetime(2026, 12, 20, 10, 0, tzinfo=c.BEIJING)
 
 def signal(index):
     return c.Signal(
-        handle="thsottiaux",
-        account="Tibo · Codex 负责人",
-        tweet_id=str(index),
+        event_id="reset-%d" % index,
+        post_id=str(1000 + index),
         created=NOW - datetime.timedelta(hours=index),
-        text="Codex usage reset is done",
-        url="https://x.com/thsottiaux/status/%d" % index,
+        title="Codex 额度重置已确认",
+        text="回到 100% 了。",
+        url="https://x.com/thsottiaux/status/%d" % (1000 + index),
         kind="completed",
+        label="额度重置",
+        schedule="北京时间预计 12月20日 08:00 前",
+        scope="所有付费用户",
     )
+
+
+def event_payload(**overrides):
+    event = {
+        "id": "reset-2134162240869916889-1-1",
+        "type": "direct_reset",
+        "label": "全员重置",
+        "displayLabel": "额度重置",
+        "presentation": {
+            "status": "confirmed", "scopeKnown": False, "scopeLabel": None,
+            "kindExplicit": True, "timeInferred": False,
+            "audienceZh": None, "productsZh": "Codex",
+        },
+        "status": "confirmed",
+        "title": "Codex 额度重置已完成",
+        "scope": "",
+        "createdAt": "2026-12-19T13:41:43.000+08:00",
+        "updatedAt": "2026-12-20T06:21:11.000+08:00",
+        "confirmedAt": "2026-12-20T06:21:11.000+08:00",
+        "schedule": {
+            "precision": "deadline",
+            "from": "2026-12-20T08:00:00.000+08:00",
+            "through": "2026-12-20T08:00:00.000+08:00",
+            "label": "北京时间预计 12月20日 08:00 前",
+        },
+        "posts": [
+            {
+                "id": "2134413765903069224",
+                "author": "thsottiaux",
+                "publishedAt": "2026-12-20T06:21:11.000+08:00",
+                "stage": "确认完成",
+                "text": "回到 100% 了。这个周末你打算做什么？",
+                "url": "https://x.com/thsottiaux/status/2134413765903069224",
+            },
+            {
+                "id": "2134162240869916889",
+                "author": "thsottiaux",
+                "publishedAt": "2026-12-19T13:41:43.000+08:00",
+                "stage": "预告",
+                "text": "重置将于明天太平洋时间下午 4 点前落地。",
+                "url": "https://x.com/thsottiaux/status/2134162240869916889",
+            },
+        ],
+        "url": "https://aihot.news/codex-reset",
+    }
+    event.update(overrides)
+    return {"schemaVersion": 1, "timezone": "Asia/Shanghai", "checkedAt": "2026-12-20T09:40:00+08:00",
+            "historyFrom": "2026-12-13T00:00:00+08:00", "count": 1, "events": [event],
+            "activities": [], "monitor": {"status": "healthy"}, "outage": None}
 
 
 def run(state, signals, **kwargs):
@@ -39,18 +92,67 @@ def run(state, signals, **kwargs):
     return rc, sent, saved[0] if saved else None
 
 
-class TestDetection(unittest.TestCase):
-    def test_back_to_100_percent_is_not_tracked(self):
-        text = "Back to 100%. What will you do this weekend?"
-        self.assertFalse(c.is_relevant("thsottiaux", text))
+class TestParseEvents(unittest.TestCase):
+    def test_confirmed_event_uses_latest_post_as_dedup_key(self):
+        signals = c.parse_events(event_payload())
+        self.assertEqual(len(signals), 1)
+        signal = signals[0]
+        self.assertEqual(signal.key, "aihot:reset-2134162240869916889-1-1:2134413765903069224")
+        self.assertEqual(signal.kind, "completed")
+        self.assertEqual(signal.created.strftime("%Y-%m-%d %H:%M"), "2026-12-20 06:21")
+        self.assertEqual(signal.text, "回到 100% 了。这个周末你打算做什么？")
+        self.assertEqual(signal.title, "Codex 额度重置已完成")
+        self.assertEqual(signal.label, "额度重置")
+        self.assertEqual(signal.schedule, "北京时间预计 12月20日 08:00 前")
+        self.assertEqual(signal.url, "https://x.com/thsottiaux/status/2134413765903069224")
 
-    def test_scheduled_reset_still_classified_as_scheduled(self):
-        text = "OK fine. Reset landing tomorrow by 4pm PST."
-        self.assertTrue(c.is_relevant("thsottiaux", text))
-        self.assertEqual(c.classify(text), "scheduled")
+    def test_announced_event_is_scheduled(self):
+        payload = event_payload(status="announced", presentation={
+            "status": "announced", "scopeKnown": True, "scopeLabel": "Plus 用户",
+            "kindExplicit": True, "timeInferred": False,
+            "audienceZh": "所有付费用户", "productsZh": "Codex",
+        })
+        payload["events"][0]["posts"] = [payload["events"][0]["posts"][1]]
+        signal = c.parse_events(payload)[0]
+        self.assertEqual(signal.kind, "scheduled")
+        self.assertEqual(signal.scope, "所有付费用户")
+        self.assertEqual(signal.key, "aihot:reset-2134162240869916889-1-1:2134162240869916889")
 
-    def test_only_tracks_thsottiaux(self):
-        self.assertEqual([handle for handle, _ in c.ACCOUNTS], ["thsottiaux"])
+    def test_event_without_posts_falls_back_to_updated_at(self):
+        payload = event_payload(posts=[])
+        signal = c.parse_events(payload)[0]
+        self.assertEqual(signal.created.strftime("%Y-%m-%d %H:%M"), "2026-12-20 06:21")
+        self.assertEqual(signal.text, "Codex 额度重置已完成")
+        self.assertTrue(signal.key.startswith("aihot:reset-2134162240869916889-1-1:"))
+
+    def test_missing_events_raises(self):
+        with self.assertRaises(RuntimeError):
+            c.parse_events({"events": None})
+
+
+class TestFetch(unittest.TestCase):
+    def test_fetch_json_requests_gzip_and_decodes(self):
+        body = gzip.compress(json.dumps(event_payload(), ensure_ascii=False).encode("utf-8"))
+        class Resp:
+            headers = {"Content-Encoding": "gzip"}
+            def read(self): return body
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        with patch.object(c.urllib.request, "urlopen", return_value=Resp()) as mock_open:
+            payload = c._fetch_json()
+        self.assertEqual(payload["count"], 1)
+        req = mock_open.call_args.args[0]
+        self.assertEqual(req.get_header("Accept-encoding"), "gzip")
+        self.assertEqual(req.get_header("User-agent"), c.AIHOT_UA)
+
+    def test_fetch_signals_warns_when_monitor_not_healthy(self):
+        payload = event_payload()
+        payload["monitor"] = {"status": "delayed"}
+        with patch.object(c, "_fetch_json", return_value=payload), \
+             contextlib.redirect_stderr(io.StringIO()) as err:
+            signals = c.fetch_signals()
+        self.assertEqual(len(signals), 1)
+        self.assertIn("delayed", err.getvalue())
 
 
 class TestRun(unittest.TestCase):
@@ -59,25 +161,41 @@ class TestRun(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(sent, [])
         self.assertTrue(saved["codex"]["baseline_done"])
-        self.assertEqual(saved["codex"]["seen_ids"], ["thsottiaux:1", "thsottiaux:2", "thsottiaux:3"])
+        self.assertEqual(saved["codex"]["seen_ids"],
+                         ["aihot:reset-1:1001", "aihot:reset-2:1002", "aihot:reset-3:1003"])
 
     def test_forced_first_run_still_records_baseline(self):
         rc, sent, saved = run({}, [signal(1), signal(2), signal(3)], force=True)
         self.assertEqual(rc, 0)
         self.assertEqual(len(sent), 2)
         self.assertEqual(sent[0]["header"]["title"]["content"], "Codex 重置了")
+        body = json.dumps(sent[0], ensure_ascii=False)
+        self.assertIn("AIHOT", body)
+        self.assertIn("aihot.news/codex-reset", body)
         # --force 只影响这次发什么，不能让旧的动态在下次运行时被当成新的
-        self.assertEqual(saved["codex"]["seen_ids"], ["thsottiaux:1", "thsottiaux:2", "thsottiaux:3"])
+        self.assertEqual(saved["codex"]["seen_ids"],
+                         ["aihot:reset-1:1001", "aihot:reset-2:1002", "aihot:reset-3:1003"])
 
     def test_new_signal_is_sent_once(self):
         state = {"codex": {"baseline_done": True,
-                           "seen_ids": ["thsottiaux:1", "thsottiaux:2", "thsottiaux:3"]}}
+                           "seen_ids": ["aihot:reset-1:1001", "aihot:reset-2:1002", "aihot:reset-3:1003"]}}
         rc, sent, saved = run(state, [signal(1), signal(4), signal(2), signal(3)])
         self.assertEqual(rc, 0)
         self.assertEqual(len(sent), 1)
-        self.assertIn("thsottiaux:4", saved["codex"]["seen_ids"])
+        self.assertIn("aihot:reset-4:1004", saved["codex"]["seen_ids"])
         rc, sent, _ = run({"codex": saved["codex"]}, [signal(1), signal(4), signal(2), signal(3)])
         self.assertEqual(sent, [])
+
+    def test_confirmation_post_on_same_event_counts_as_new_signal(self):
+        announced = signal(2)
+        announced.post_id = "2001"
+        confirmed = signal(2)
+        confirmed.post_id = "2002"
+        confirmed.kind = "completed"
+        state = {"codex": {"baseline_done": True, "seen_ids": [announced.key]}}
+        rc, sent, saved = run(state, [confirmed])
+        self.assertEqual(len(sent), 1)
+        self.assertIn(confirmed.key, saved["codex"]["seen_ids"])
 
 
 class TestRecentWindow(unittest.TestCase):
@@ -87,7 +205,7 @@ class TestRecentWindow(unittest.TestCase):
         old.created = NOW - datetime.timedelta(hours=24, seconds=1)
         rc, sent, saved = run(state, [old])
         self.assertEqual(sent, [])
-        self.assertNotIn("thsottiaux:1", saved["codex"]["seen_ids"])
+        self.assertNotIn(old.key, saved["codex"]["seen_ids"])
 
     def test_keeps_signal_at_24_hour_boundary(self):
         state = {"codex": {"baseline_done": True, "seen_ids": []}}
@@ -95,7 +213,7 @@ class TestRecentWindow(unittest.TestCase):
         edge.created = NOW - datetime.timedelta(hours=24)
         rc, sent, saved = run(state, [edge])
         self.assertEqual(len(sent), 1)
-        self.assertIn("thsottiaux:1", saved["codex"]["seen_ids"])
+        self.assertIn(edge.key, saved["codex"]["seen_ids"])
 
     def test_old_signal_is_ignored_even_with_force(self):
         state = {"codex": {"baseline_done": True, "seen_ids": []}}
@@ -108,86 +226,8 @@ class TestRecentWindow(unittest.TestCase):
         old, new = signal(30), signal(2)
         rc, sent, saved = run(state, [old, new])
         self.assertEqual(len(sent), 1)
-        self.assertIn("thsottiaux:2", saved["codex"]["seen_ids"])
-        self.assertNotIn("thsottiaux:30", saved["codex"]["seen_ids"])
-
-
-class TestAccountsAndFallback(unittest.TestCase):
-    def test_accounts_can_be_configured(self):
-        with patch.dict(os.environ, {"CODEX_X_HANDLES": "@thsottiaux, another"}, clear=False):
-            self.assertEqual([h for h, _ in c.accounts()], ["thsottiaux", "another"])
-        with patch.dict(os.environ, {"CODEX_X_HANDLES": ""}, clear=False):
-            self.assertEqual([h for h, _ in c.accounts()], ["thsottiaux"])
-
-    def test_parse_news_signals_filters_relevant_titles(self):
-        rss = """<?xml version="1.0" encoding="UTF-8"?>
-        <rss><channel>
-          <item><title>Codex usage reset is live now</title>
-            <link>https://news.example.com/1</link>
-            <pubDate>Thu, 24 Dec 2026 01:00:00 GMT</pubDate></item>
-          <item><title>Unrelated tech news</title>
-            <link>https://news.example.com/2</link>
-            <pubDate>Thu, 24 Dec 2026 01:00:00 GMT</pubDate></item>
-        </channel></rss>"""
-        signals = c.parse_news_signals(rss)
-        self.assertEqual(len(signals), 1)
-        self.assertEqual(signals[0].handle, "google-news")
-        self.assertTrue(signals[0].tweet_id.startswith("news-"))
-        self.assertEqual(signals[0].url, "https://news.example.com/1")
-        self.assertEqual(signals[0].kind, "completed")
-
-    def test_fetch_signals_falls_back_to_news_when_x_fails(self):
-        news = [c.Signal(handle="google-news", account="Google News 备用源", tweet_id="news-1",
-                         created=NOW, text="Codex reset announced", url="https://news.example.com/1",
-                         kind="general")]
-        with patch.dict(os.environ, {"CODEX_NEWS_FALLBACK": "1"}, clear=False), \
-             patch.object(c, "accounts", return_value=[("thsottiaux", "Tibo")]), \
-             patch.object(c, "fetch_profile_tweets", side_effect=RuntimeError("HTTP 404 User not found")), \
-             patch.object(c, "fetch_news_signals", return_value=news) as fallback, \
-             contextlib.redirect_stderr(io.StringIO()):
-            signals = c.fetch_signals()
-        self.assertEqual(signals, news)
-        fallback.assert_called_once()
-
-    def test_fetch_signals_raises_when_fallback_disabled(self):
-        with patch.dict(os.environ, {"CODEX_NEWS_FALLBACK": "0"}, clear=False), \
-             patch.object(c, "accounts", return_value=[("thsottiaux", "Tibo")]), \
-             patch.object(c, "fetch_profile_tweets", side_effect=RuntimeError("HTTP 404 User not found")), \
-             patch.object(c, "fetch_news_signals") as fallback, \
-             contextlib.redirect_stderr(io.StringIO()):
-            with self.assertRaises(RuntimeError):
-                c.fetch_signals()
-        fallback.assert_not_called()
-
-
-class TestRelevanceGuards(unittest.TestCase):
-    def test_noise_reset_phrases_are_not_relevant(self):
-        self.assertFalse(c.is_relevant(
-            "thsottiaux",
-            "Sound on. You can now generate sound for all your animation work, game dev, podcasts, "
-            "videos, ... or just for fun (generating one for my reset button right now). Things were weirdly silent before."))
-        self.assertFalse(c.is_relevant("thsottiaux", "How to reset your password in settings"))
-        self.assertFalse(c.is_relevant("thsottiaux", "Click reset to restore the default theme"))
-
-    def test_real_reset_signals_still_relevant(self):
-        self.assertTrue(c.is_relevant("thsottiaux", "Codex usage reset is done"))
-        self.assertTrue(c.is_relevant("thsottiaux", "Reset landing tomorrow by 4pm PST."))
-        self.assertTrue(c.is_relevant("thsottiaux", "已重置，额度恢复"))
-        self.assertTrue(c.is_relevant("thsottiaux", "Resetting usage limits in 1 hour"))
-        self.assertFalse(c.is_relevant("thsottiaux", "Resetting the theme to default"))
-        self.assertEqual(c.classify("Reset landing tomorrow by 4pm PST."), "scheduled")
-
-    def test_ignored_tweet_ids_are_skipped(self):
-        tweets = [
-            {"id": "2135894450614550969", "created_ms": 1798000000000,
-             "text": "Codex usage reset is done", "url": "https://x.com/a/status/1"},
-            {"id": "2", "created_ms": 1798000000000,
-             "text": "Codex usage reset is done", "url": "https://x.com/a/status/2"},
-        ]
-        with patch.object(c, "accounts", return_value=[("thsottiaux", "Tibo")]), \
-             patch.object(c, "fetch_profile_tweets", return_value=tweets):
-            signals = c.fetch_signals()
-        self.assertEqual([s.tweet_id for s in signals], ["2"])
+        self.assertIn(new.key, saved["codex"]["seen_ids"])
+        self.assertNotIn(old.key, saved["codex"]["seen_ids"])
 
 
 if __name__ == "__main__":

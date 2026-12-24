@@ -446,5 +446,17 @@ class TestStaleness(unittest.TestCase):
         self.assertIn("陈旧", items[1]["stale_note"])
 
 
+class TestProxyReuse(unittest.TestCase):
+    def test_fetch_all_news_probes_proxy_once_for_all_stocks(self):
+        with patch.object(s, "detect_proxy", return_value="http://127.0.0.1:7890") as probe, \
+             patch.object(s, "fetch_text", return_value="<rss></rss>") as fetch, \
+             patch.object(s, "parse_news", return_value=[]):
+            s.fetch_all_news(s.STOCKS[:3], datetime.date(2026, 12, 21))
+        probe.assert_called_once()
+        self.assertEqual(len(fetch.call_args_list), 3)
+        for call in fetch.call_args_list:
+            self.assertEqual(call.kwargs["proxy"], "http://127.0.0.1:7890")
+
+
 if __name__ == "__main__":
     unittest.main()

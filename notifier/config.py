@@ -31,8 +31,6 @@ ENV_SPECS: Tuple[Tuple[str, str, str], ...] = (
     ("GROUPWATCH_KEYWORDS", "", "关键词提醒列表，逗号分隔"),
     ("GROUPWATCH_EXCLUDE", "", "关键词提醒排除词，逗号分隔"),
     ("GROUPWATCH_SMART_MATCH", "1", "发布/上线/恢复等宽泛词按语境匹配"),
-    ("CODEX_X_HANDLES", "thsottiaux", "Codex 监控的 X 账号列表"),
-    ("CODEX_NEWS_FALLBACK", "1", "X 不可用时改用 Google News 备用源"),
     ("CRON_DELAY", "19", "cron 统一延迟秒数（run.sh）"),
     ("LOG_MAX_BYTES", "1048576", "单任务日志截断阈值（run.sh）"),
     ("PYTHON", "", "run.sh 使用的 Python 可执行文件"),

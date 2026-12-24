@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import feishu, state
-from .config import ConfigError, PROJECT_ROOT, WEEKDAYS, get, md_escape, now_beijing
-from .httpclient import USER_AGENT
+from .config import BEIJING, ConfigError, PROJECT_ROOT, WEEKDAYS, get, md_escape, now_beijing
+from .httpclient import USER_AGENT, detect_proxy
 from .textnorm import normalize_payload, normalize_text
 from .util import cut
 from .digest_card import (
@@ -71,6 +71,12 @@ LINK_MAX_PER_GROUP = 5
 LINK_TOTAL_MAX = 12
 LINK_TIMEOUT = 4
 LAST_SUCCESS_KEY = "groupdigest_last_success"
+RAW_MESSAGES_PATH = "/open-apis/im/v1/messages"
+RAW_PAGE_LIMIT = 100
+THREAD_REPLIES_PER_THREAD = 50
+THREAD_REPLIES_TOTAL = 500
+MEMBER_CACHE_STATE_KEY = "groupdigest_members"
+MEMBER_CACHE_TTL_DAYS = 7
 
 SYSTEM_PROMPT = (
     "你是飞书群聊日报助手。用户关注 AI 编程工具群聊，需要每天快速了解各群的讨论重点。\n"
@@ -240,30 +246,267 @@ def lark_cli_preflight(require_user: bool = True) -> None:
             )
 
 
-def fetch_messages(chat_id: str, start: datetime, end: datetime) -> List[Dict[str, Any]]:
-    cmd = [
-        lark_cli_path(), "im", "+chat-messages-list", "--as", "user",
-        "--chat-id", chat_id,
-        "--start", start.isoformat(timespec="seconds"),
-        "--end", end.isoformat(timespec="seconds"),
-        "--order", "asc", "--page-size", "50", "--page-all", "--page-delay", "0", "--page-limit", "40",
-        "--no-reactions", "--format", "json",
-    ]
+def _run_lark_cli(cmd: List[str], timeout: int, timeout_message: str) -> Dict[str, Any]:
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=LARK_TIMEOUT, env=_lark_env())
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=_lark_env())
     except subprocess.TimeoutExpired:
-        raise RuntimeError("调用 lark-cli 超时（%d 秒）" % LARK_TIMEOUT) from None
+        raise RuntimeError(timeout_message) from None
     except OSError as e:
         raise RuntimeError("无法执行 lark-cli：%s" % e) from None
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()[:300]
         raise RuntimeError("lark-cli 退出码 %s：%s" % (proc.returncode, detail))
-    payload = _parse_json_output(proc.stdout)
+    return _parse_json_output(proc.stdout)
+
+
+def _lark_payload_error(payload: Dict[str, Any], prefix: str, limit: int = 300) -> str:
+    error = payload.get("error")
+    detail = error.get("message") if isinstance(error, dict) else str(error or "未知错误")
+    return "%s：%s" % (prefix, str(detail)[:limit])
+
+
+def _format_time(value: Any) -> str:
+    try:
+        seconds = int(value) / 1000
+    except (TypeError, ValueError):
+        return str(value or "")
+    return datetime.fromtimestamp(seconds, BEIJING).strftime("%Y-%m-%d %H:%M")
+
+
+def _render_mentions(text: str, mentions: Any) -> str:
+    rows = []
+    for mention in mentions or []:
+        if not isinstance(mention, dict):
+            continue
+        key = str(mention.get("key") or "")
+        name = str(mention.get("name") or "")
+        if key and name:
+            rows.append((key, name))
+    for key, name in sorted(rows, key=lambda row: len(row[0]), reverse=True):
+        text = text.replace(key, "@" + name)
+    return text
+
+
+def _render_post(body: Dict[str, Any], mentions: Any) -> str:
+    lines: List[str] = []
+    paragraphs = body.get("content")
+    if not isinstance(paragraphs, list) or not paragraphs:
+        paragraphs = body.get("content_v2")
+    for paragraph in paragraphs or []:
+        if not isinstance(paragraph, list):
+            continue
+        pieces: List[str] = []
+        for element in paragraph:
+            if not isinstance(element, dict):
+                continue
+            tag = str(element.get("tag") or "")
+            if tag == "text":
+                pieces.append(_render_mentions(str(element.get("text") or ""), mentions))
+            elif tag == "emotion":
+                pieces.append(":%s:" % (element.get("emoji_type") or ""))
+            elif tag == "img":
+                pieces.append("![Image](%s)" % (element.get("image_key") or ""))
+            elif tag == "media":
+                pieces.append("[Media: %s]" % (element.get("file_key") or ""))
+            elif tag == "a":
+                href = str(element.get("href") or "")
+                label = str(element.get("text") or href)
+                pieces.append("[%s](%s)" % (label, href) if href else label)
+            elif tag == "at":
+                pieces.append("@" + str(element.get("user_name") or element.get("user_id") or "成员"))
+            elif tag in ("code", "code_block"):
+                pieces.append(str(element.get("text") or ""))
+            elif tag == "hr":
+                pieces.append("---")
+            else:
+                pieces.append(str(element.get("text") or ""))
+        lines.append("".join(pieces))
+    title = str(body.get("title") or "").strip()
+    if title:
+        title = "**%s**" % title
+    if title and lines:
+        return title + "\n" + "\n".join(lines)
+    return "\n".join(lines) if lines else title
+
+
+def _render_content(msg_type: str, raw_content: Any, mentions: Any) -> str:
+    if msg_type in ("image", "sticker", "audio", "media", "vote", "system"):
+        return ""
+    raw = str(raw_content or "")
+    if not raw:
+        return ""
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        return raw
+    if not isinstance(body, dict):
+        return raw
+    if msg_type == "text":
+        return _render_mentions(str(body.get("text") or ""), mentions)
+    if msg_type == "post":
+        return _render_post(body, mentions)
+    if msg_type == "file":
+        name = str(body.get("file_name") or "文件").replace('"', "")
+        return '<file name="%s"/>' % name
+    if msg_type == "interactive":
+        title = str(body.get("title") or "").strip()
+        return ("[卡片] " + title) if title else "[卡片]"
+    return str(body.get("text") or body.get("title") or raw)
+
+
+def _convert_message(item: Dict[str, Any], names: Dict[str, str]) -> Dict[str, Any]:
+    sender = item.get("sender") if isinstance(item.get("sender"), dict) else {}
+    sender_id = str(sender.get("id") or "")
+    msg_type = str(item.get("msg_type") or "")
+    body = item.get("body") if isinstance(item.get("body"), dict) else {}
+    content = _render_content(msg_type, body.get("content"), item.get("mentions"))
+    name = names.get(sender_id) or ("群友" + sender_id[-4:] if sender_id else "未知用户")
+    return {
+        "message_id": str(item.get("message_id") or ""),
+        "msg_type": msg_type,
+        "content": content,
+        "create_time": _format_time(item.get("create_time")),
+        "deleted": bool(item.get("deleted")),
+        "sender": {"id": sender_id, "name": name},
+    }
+
+
+def _assemble_messages(items: List[Dict[str, Any]], names: Dict[str, str]) -> List[Dict[str, Any]]:
+    """把原始消息列表还原成「顶层消息 + thread_replies」结构。
+
+    回复按每话题 50 条、合计 500 条截断；额度优先留给最近的话题，
+    同一话题内也只保留最近的回复（原始顺序按时间升序）。
+    """
+    roots: List[Dict[str, Any]] = []
+    replies: Dict[str, List[Dict[str, Any]]] = {}
+    latest_pos: Dict[str, int] = {}
+    root_pos: Dict[str, int] = {}
+    for pos, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        converted = _convert_message(item, names)
+        parent = str(item.get("parent_id") or "")
+        if parent:
+            replies.setdefault(parent, []).append(converted)
+            latest_pos[parent] = pos
+        else:
+            converted["thread_replies"] = []
+            roots.append(converted)
+            root_pos[converted["message_id"]] = pos
+    kept = {
+        mid: rows[-THREAD_REPLIES_PER_THREAD:] for mid, rows in replies.items()
+    }
+    remaining = THREAD_REPLIES_TOTAL
+    order = sorted(
+        roots,
+        key=lambda root: latest_pos.get(root["message_id"], root_pos.get(root["message_id"], 0)),
+        reverse=True,
+    )
+    for root in order:
+        if remaining <= 0:
+            break
+        rows = kept.get(root["message_id"]) or []
+        take = rows[-remaining:] if len(rows) > remaining else rows
+        root["thread_replies"] = take
+        remaining -= len(take)
+    return roots
+
+
+def _member_cache_fresh(entry: Any, now_ts: float) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    names = entry.get("names")
+    if not isinstance(names, dict) or not names:
+        return False
+    try:
+        return now_ts - float(entry.get("fetched_at") or 0) <= MEMBER_CACHE_TTL_DAYS * 86400
+    except (TypeError, ValueError):
+        return False
+
+
+def _load_member_cache() -> Dict[str, Any]:
+    try:
+        data = state.load().get(MEMBER_CACHE_STATE_KEY) or {}
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_member_cache(chat_id: str, names: Dict[str, str], senders: Any) -> None:
+    kept = {key: names[key] for key in senders if names.get(key)}
+    try:
+        with state.locked():
+            data = state.load()
+            cache = data.get(MEMBER_CACHE_STATE_KEY)
+            if not isinstance(cache, dict):
+                cache = {}
+            cache[chat_id] = {"fetched_at": int(time.time()), "names": kept}
+            data[MEMBER_CACHE_STATE_KEY] = cache
+            state.save(data)
+    except OSError as e:
+        print("群成员姓名缓存写入失败：%s" % e, file=sys.stderr)
+
+
+def _fetch_raw_items(chat_id: str, start: datetime, end: datetime) -> List[Dict[str, Any]]:
+    """直接调用消息列表接口：不展开话题回复，比 +chat-messages-list 少大量往返。"""
+    params = {
+        "container_id_type": "chat", "container_id": chat_id,
+        "start_time": int(start.timestamp()), "end_time": int(end.timestamp()),
+        "page_size": 50, "sort_type": "ByCreateTimeAsc",
+    }
+    cmd = [lark_cli_path(), "api", "GET", RAW_MESSAGES_PATH, "--as", "user",
+           "--params", json.dumps(params, separators=(",", ":")),
+           "--page-all", "--page-delay", "0", "--page-limit", str(RAW_PAGE_LIMIT), "--format", "json"]
+    payload = _run_lark_cli(cmd, LARK_TIMEOUT, "调用 lark-cli 超时（%d 秒）" % LARK_TIMEOUT)
     if not payload.get("ok"):
-        error = payload.get("error")
-        detail = error.get("message") if isinstance(error, dict) else str(error or "未知错误")
-        raise RuntimeError("读取群消息失败：%s" % str(detail)[:300])
-    return ((payload.get("data") or {}).get("messages")) or []
+        raise RuntimeError(_lark_payload_error(payload, "读取群消息失败"))
+    data = payload.get("data") or {}
+    if data.get("has_more"):
+        print("群 %s 的历史消息超过单次抓取上限，可能不完整" % chat_id, file=sys.stderr)
+    return data.get("items") or []
+
+
+def _fetch_member_names(chat_id: str) -> Dict[str, str]:
+    cmd = [lark_cli_path(), "im", "+chat-members-list", "--as", "user", "--chat-id", chat_id,
+           "--member-types", "user", "--page-all", "--page-delay", "0", "--page-limit", "100",
+           "--format", "json"]
+    payload = _run_lark_cli(cmd, LARK_TIMEOUT, "读取群成员超时（%d 秒）" % LARK_TIMEOUT)
+    if not payload.get("ok"):
+        raise RuntimeError(_lark_payload_error(payload, "读取群成员失败", 200))
+    names: Dict[str, str] = {}
+    for user in (payload.get("data") or {}).get("users") or []:
+        if isinstance(user, dict) and user.get("member_id") and user.get("name"):
+            names[str(user["member_id"])] = str(user["name"])
+    return names
+
+
+def fetch_messages(chat_id: str, start: datetime, end: datetime,
+                   write_cache: bool = True) -> List[Dict[str, Any]]:
+    cached = _load_member_cache().get(chat_id)
+    need_members = not _member_cache_fresh(cached, time.time())
+    if need_members:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            items_future = pool.submit(_fetch_raw_items, chat_id, start, end)
+            names_future = pool.submit(_fetch_member_names, chat_id)
+            items = items_future.result()
+            try:
+                names = names_future.result()
+            except RuntimeError as e:
+                print("群「%s」成员姓名读取失败，发送者暂用占位名：%s" % (chat_id, e), file=sys.stderr)
+                names = {}
+    else:
+        items = _fetch_raw_items(chat_id, start, end)
+        names = dict(cached.get("names") or {})
+    messages = _assemble_messages(items, names)
+    if need_members and write_cache and names:
+        senders = set()
+        for message in messages:
+            senders.add(str((message.get("sender") or {}).get("id") or ""))
+            for reply in message.get("thread_replies") or []:
+                senders.add(str((reply.get("sender") or {}).get("id") or ""))
+        senders.discard("")
+        _save_member_cache(chat_id, names, senders)
+    return messages
 
 
 def send_alert(message: str) -> None:
@@ -518,6 +761,15 @@ def total_points_limit(count: int) -> int:
         return 3
     return 2
 
+
+def _mark_phase(metrics: Optional[Dict[str, Any]], name: str, started: float) -> None:
+    """记录一个阶段的墙钟耗时（毫秒）；各阶段互不重叠，可与 duration_ms 对账。"""
+    if metrics is None:
+        return
+    phases = metrics.setdefault("phases", {})
+    phases[name] = int(phases.get(name, 0)) + int((time.monotonic() - started) * 1000)
+
+
 def build_llm_messages(items: List[Dict[str, Any]], start: datetime, end: datetime) -> List[Dict[str, str]]:
     lines = ["时间范围：%s 至 %s（北京时间）" % (start.strftime("%m-%d %H:%M"), end.strftime("%m-%d %H:%M")), ""]
     for item in items:
@@ -551,7 +803,7 @@ def _llm_settings() -> Tuple[str, str, str]:
 
 def call_llm(messages: List[Dict[str, str]], timeout: int = LLM_TIMEOUT, retries: int = 3,
              metrics: Optional[Dict[str, Any]] = None, json_mode: bool = True,
-             max_tokens: Optional[int] = None) -> str:
+             max_tokens: Optional[int] = None, label: str = "summary") -> str:
     base, key, default_model = _llm_settings()
     model_name = default_model
     headers = {
@@ -589,6 +841,7 @@ def call_llm(messages: List[Dict[str, str]], timeout: int = LLM_TIMEOUT, retries
             if metrics is not None:
                 opencode = usage.get("opencode") if isinstance(usage.get("opencode"), dict) else {}
                 metrics.setdefault("llm_calls", []).append({
+                    "label": label,
                     "model": model_name,
                     "prompt_tokens": usage.get("prompt_tokens"),
                     "completion_tokens": usage.get("completion_tokens"),
@@ -761,8 +1014,8 @@ def _compress_chunk(group: Dict[str, Any], chunk: str, start: datetime, end: dat
             group["title"], start.strftime("%m-%d %H:%M"), end.strftime("%m-%d %H:%M"), chunk))},
     ]
     try:
-        raw = call_llm(messages, timeout=LLM_TIMEOUT, retries=2, json_mode=False,
-                       max_tokens=COMPRESS_MAX_TOKENS, metrics=metrics)
+        raw = call_llm(messages, timeout=LLM_TIMEOUT, retries=3, json_mode=False,
+                       max_tokens=COMPRESS_MAX_TOKENS, metrics=metrics, label="compress")
         raw = re.sub(r"^\s*```[a-zA-Z]*\s*|\s*```\s*$", "", (raw or "").strip()).strip()
         return cut(raw, 3500) if raw else ""
     except Exception as e:
@@ -845,10 +1098,14 @@ def summarize(results: List[Dict[str, Any]], start: datetime, end: datetime,
     if uncached:
         compressed = [g for g in uncached if int(g.get("raw_chars") or 0) > COMPRESS_TRIGGER_CHARS]
         if compressed:
+            phase = time.monotonic()
             with ThreadPoolExecutor(max_workers=len(compressed)) as pool:
                 list(pool.map(lambda g: compress_group(g, start, end, metrics), compressed))
+            _mark_phase(metrics, "llm_compress", phase)
         messages = build_llm_messages(uncached, start, end)
+        phase = time.monotonic()
         raw = call_llm(messages, metrics=metrics)
+        _mark_phase(metrics, "llm_summary", phase)
         parsed_highlights: List[str] = []
         parsed: Dict[int, Dict[str, Any]] = {}
         last_error = ""
@@ -866,7 +1123,9 @@ def summarize(results: List[Dict[str, Any]], start: datetime, end: datetime,
                 {"role": "assistant", "content": cut(raw or "", 2000)},
                 {"role": "user", "content": correction},
             ]
-            raw2 = call_llm(retry_messages, metrics=metrics)
+            phase = time.monotonic()
+            raw2 = call_llm(retry_messages, metrics=metrics, label="retry")
+            _mark_phase(metrics, "llm_retry", phase)
             try:
                 highlights2, parsed2 = parse_report(raw2)
                 if parsed2:
@@ -931,10 +1190,14 @@ def _extract_links(messages: List[Dict[str, Any]]) -> List[str]:
     return urls
 
 
-def _fetch_link_title(url: str) -> str:
+def _fetch_link_title(url: str, proxy: Optional[str] = None) -> str:
     try:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml,*/*"})
-        with urllib.request.urlopen(req, timeout=LINK_TIMEOUT) as resp:
+        handlers = []
+        if proxy:
+            handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+        opener = urllib.request.build_opener(*handlers)
+        with opener.open(req, timeout=LINK_TIMEOUT) as resp:
             raw = resp.read(120000)
             ctype = str(resp.headers.get("Content-Type") or "").lower()
         if "html" not in ctype and b"<html" not in raw[:300].lower():
@@ -970,8 +1233,9 @@ def enrich_link_titles(results: List[Dict[str, Any]]) -> None:
             break
     if not jobs:
         return
+    proxy = detect_proxy()
     with ThreadPoolExecutor(max_workers=6) as pool:
-        infos = list(pool.map(lambda job: _fetch_link_title(job[1]), jobs))
+        infos = list(pool.map(lambda job: _fetch_link_title(job[1], proxy), jobs))
     rows_by_group: Dict[int, List[Any]] = {}
     for (group, url), info in zip(jobs, infos):
         if info:
@@ -1168,9 +1432,10 @@ def check_config() -> int:
     return 0
 
 
-def _fetch_group(chat_id: str, start: datetime, end: datetime) -> Tuple[List[Dict[str, Any]], str]:
+def _fetch_group(chat_id: str, start: datetime, end: datetime,
+                 write_cache: bool = True) -> Tuple[List[Dict[str, Any]], str]:
     try:
-        return fetch_messages(chat_id, start, end), ""
+        return fetch_messages(chat_id, start, end, write_cache=write_cache), ""
     except RuntimeError as e:
         return [], str(e)
 
@@ -1197,10 +1462,16 @@ def _allocate_budgets(results: List[Dict[str, Any]]) -> None:
             group["note"] = "过去 %d 小时暂无新消息" % window_hours()
 
 
-def collect(now: datetime, start: datetime) -> List[Dict[str, Any]]:
+def collect(now: datetime, start: datetime,
+            metrics: Optional[Dict[str, Any]] = None,
+            write_cache: bool = True) -> List[Dict[str, Any]]:
     specs = group_specs()
+    phase = time.monotonic()
     with ThreadPoolExecutor(max_workers=len(specs)) as pool:
-        fetched = list(pool.map(lambda spec: _fetch_group(spec["chat_id"], start, now), specs))
+        fetched = list(pool.map(
+            lambda spec: _fetch_group(spec["chat_id"], start, now, write_cache), specs))
+    _mark_phase(metrics, "fetch", phase)
+    phase = time.monotonic()
     results: List[Dict[str, Any]] = []
     for index, (spec, (messages, error)) in enumerate(zip(specs, fetched)):
         group: Dict[str, Any] = {
@@ -1229,6 +1500,7 @@ def collect(now: datetime, start: datetime) -> List[Dict[str, Any]]:
         group["official"] = extract_official(live, official_senders)
         results.append(group)
     _allocate_budgets(results)
+    _mark_phase(metrics, "process", phase)
     return results
 
 
@@ -1251,6 +1523,8 @@ def _build_metrics(results: List[Dict[str, Any]], metrics: Dict[str, Any], start
         }
     metrics["groups"] = groups
     metrics["duration_ms"] = int((time.time() - started) * 1000)
+    phases = metrics.get("phases") if isinstance(metrics.get("phases"), dict) else {}
+    metrics["unaccounted_ms"] = max(0, metrics["duration_ms"] - sum(int(v) for v in phases.values()))
 
 
 def _autosync_enabled() -> bool:
@@ -1269,14 +1543,18 @@ def _run(dry_run: bool) -> int:
         "window_hours": window_hours(), "llm_calls": [],
     }
     if not dry_run:
+        phase = time.monotonic()
         lark_cli_preflight(require_user=True)
+        _mark_phase(metrics, "preflight", phase)
     tag_changes: List[str] = []
     if _autosync_enabled():
+        phase = time.monotonic()
         try:
             _specs, tag_changes = sync_tag_groups(write=not dry_run)
         except Exception as e:
             print("标签群核对失败（继续使用现有配置）：%s" % e, file=sys.stderr)
             tag_changes = []
+        _mark_phase(metrics, "autosync", phase)
     if tag_changes:
         metrics["tag_changes"] = tag_changes
         print("标签群配置变化：%s" % "；".join(tag_changes), file=sys.stderr)
@@ -1284,10 +1562,12 @@ def _run(dry_run: bool) -> int:
             send_alert("日报群配置已按标签更新：" + "；".join(tag_changes))
     placeholder_id = ""
     if not dry_run and (get("DIGEST_PUSH_CHAT_ID") or "").strip():
+        phase = time.monotonic()
         try:
             placeholder_id = send_placeholder_card(now)
         except Exception as e:
             print("占位卡发送失败，改为直接推送最终卡片：%s" % e, file=sys.stderr)
+        _mark_phase(metrics, "placeholder", phase)
     try:
         return _deliver(now, start, dry_run, metrics, placeholder_id, started)
     except Exception as e:
@@ -1302,17 +1582,19 @@ def _run(dry_run: bool) -> int:
 
 def _deliver(now: datetime, start: datetime, dry_run: bool, metrics: Dict[str, Any],
              placeholder_id: str, started: float) -> int:
-    results = collect(now, start)
+    results = collect(now, start, metrics=metrics, write_cache=not dry_run)
     failed = [r for r in results if r.get("error")]
     if len(failed) == len(results):
         raise RuntimeError("%d 个群的消息都读取失败，无法生成摘要" % len(results))
+    phase = time.monotonic()
     enrich_link_titles(results)
+    _mark_phase(metrics, "enrich_links", phase)
     top_highlights = summarize(results, start, now, write_cache=not dry_run, metrics=metrics) or []
     results = sort_results(results)
     metrics["estimated_list_cost_usd"] = round(
         sum(float(call.get("list_cost_usd") or 0) for call in metrics.get("llm_calls") or []), 6)
-    _build_metrics(results, metrics, started)
     if dry_run:
+        _build_metrics(results, metrics, started)
         print("[dry-run] 只打印预览, 不发送")
         print(preview(results, now, start, top_highlights))
         print("metrics: " + json.dumps(metrics, ensure_ascii=False))
@@ -1320,6 +1602,7 @@ def _deliver(now: datetime, start: datetime, dry_run: bool, metrics: Dict[str, A
     card = build_card(results, now, start, top_highlights)
     if len(json.dumps(card, ensure_ascii=False).encode("utf-8")) > CARD_BYTES_LIMIT:
         raise RuntimeError("卡片超过飞书大小限制")
+    phase = time.monotonic()
     sent = False
     if placeholder_id:
         try:
@@ -1329,9 +1612,15 @@ def _deliver(now: datetime, start: datetime, dry_run: bool, metrics: Dict[str, A
             print("占位卡更新失败，改为 Webhook 推送最终卡片：%s" % e, file=sys.stderr)
     if not sent:
         feishu.send_card(card, build_fallback_text(results, now, start, top_highlights))
+    _mark_phase(metrics, "push", phase)
     if failed:
+        phase = time.monotonic()
         send_alert("日报已推送，但以下群读取失败：" + "、".join(r["name"] for r in failed))
+        _mark_phase(metrics, "alert", phase)
+    phase = time.monotonic()
     record_success(now)
+    _mark_phase(metrics, "record", phase)
+    _build_metrics(results, metrics, started)
     total = sum(int(r.get("count") or 0) for r in results)
     print("已推送 coding plan 日报：%d 个群，共 %d 条消息%s" % (
         len(results), total, ("，%d 个群读取失败" % len(failed)) if failed else ""))

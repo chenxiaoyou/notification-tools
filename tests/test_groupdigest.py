@@ -7,6 +7,7 @@ import datetime
 import io
 import json
 import os
+import time
 import unittest
 from unittest.mock import patch
 
@@ -214,33 +215,54 @@ class TestCard(unittest.TestCase):
         self.assertNotIn("本群焦点", text)
 
 class TestFetch(unittest.TestCase):
-    def payload(self, ok=True, messages=None, error=None):
+    def raw_payload(self, items=None, ok=True, error=None, has_more=False):
         data = {"ok": ok, "identity": "user"}
         if ok:
-            data["data"] = {"messages": messages or [], "has_more": False}
+            data["data"] = {"items": items or [], "has_more": has_more}
         else:
             data["error"] = error or {"message": "missing scope"}
         return json.dumps(data)
 
-    def run_fetch(self, stdout="", returncode=0, stderr=""):
-        proc = type("P", (), {"stdout": stdout, "stderr": stderr, "returncode": returncode})()
-        with patch.object(g.subprocess, "run", return_value=proc) as mock_run, patch.object(g, "lark_cli_path", return_value="/bin/lark-cli"):
-            messages = g.fetch_messages("oc_abc", START, NOW)
-        return messages, mock_run
+    def fresh_cache(self, names=None):
+        return {"oc_abc": {"fetched_at": time.time(), "names": names or {"ou_1": "张三"}}}
 
-    def test_parses_messages_and_passes_time_window(self):
-        msgs, mock_run = self.run_fetch(self.payload(messages=[msg("张三", "hi")]))
+    def run_fetch(self, stdout="", returncode=0, stderr="", cache=None):
+        proc = type("P", (), {"stdout": stdout, "stderr": stderr, "returncode": returncode})()
+        with patch.object(g.subprocess, "run", return_value=proc) as mock_run, \
+             patch.object(g, "lark_cli_path", return_value="/bin/lark-cli"), \
+             patch.object(g, "_load_member_cache", return_value=self.fresh_cache() if cache is None else cache), \
+             patch.object(g, "_save_member_cache") as save:
+            messages = g.fetch_messages("oc_abc", START, NOW, write_cache=False)
+        return messages, mock_run, save
+
+    def test_parses_raw_items_and_passes_second_window(self):
+        item = {
+            "message_id": "om_1", "msg_type": "text", "parent_id": None,
+            "create_time": str(int(START.timestamp() * 1000) + 60000),
+            "deleted": False, "sender": {"id": "ou_1"},
+            "body": {"content": json.dumps({"text": "hi @_user_1"}, ensure_ascii=False)},
+            "mentions": [{"key": "@_user_1", "name": "李四"}],
+        }
+        msgs, mock_run, _save = self.run_fetch(self.raw_payload(items=[item]))
         self.assertEqual(len(msgs), 1)
+        self.assertEqual(msgs[0]["content"], "hi @李四")
+        self.assertEqual(msgs[0]["sender"]["name"], "张三")
+        self.assertEqual(msgs[0]["msg_type"], "text")
         cmd = mock_run.call_args.args[0]
-        self.assertIn("oc_abc", cmd)
+        self.assertIn("api", cmd)
+        self.assertIn("GET", cmd)
+        self.assertIn(g.RAW_MESSAGES_PATH, cmd)
         self.assertIn("--as", cmd)
-        self.assertIn(START.isoformat(timespec="seconds"), cmd)
-        self.assertIn(NOW.isoformat(timespec="seconds"), cmd)
         self.assertIn("--page-all", cmd)
+        params = json.loads(cmd[cmd.index("--params") + 1])
+        self.assertEqual(params["container_id"], "oc_abc")
+        self.assertEqual(params["start_time"], int(START.timestamp()))
+        self.assertEqual(params["end_time"], int(NOW.timestamp()))
+        self.assertEqual(params["sort_type"], "ByCreateTimeAsc")
 
     def test_ok_false_with_exit_zero_raises(self):
         with self.assertRaisesRegex(RuntimeError, "missing scope"):
-            self.run_fetch(self.payload(ok=False, error={"message": "missing scope"}))
+            self.run_fetch(self.raw_payload(ok=False, error={"message": "missing scope"}))
 
     def test_nonzero_exit_raises(self):
         with self.assertRaises(RuntimeError):
@@ -249,6 +271,36 @@ class TestFetch(unittest.TestCase):
     def test_non_json_output_raises(self):
         with self.assertRaises(RuntimeError):
             self.run_fetch("page 1: 0 groups")
+
+    def test_member_names_are_fetched_and_cached_when_missing(self):
+        items = [
+            {"message_id": "om_1", "msg_type": "text", "parent_id": None, "create_time": "1798000000000",
+             "deleted": False, "sender": {"id": "ou_1"}, "body": {"content": '{"text":"hi"}'}},
+            {"message_id": "om_2", "msg_type": "text", "parent_id": None, "create_time": "1798000060000",
+             "deleted": False, "sender": {"id": "ou_9"}, "body": {"content": '{"text":"yo"}'}},
+        ]
+        with patch.object(g, "_load_member_cache", return_value={}), \
+             patch.object(g, "_fetch_raw_items", return_value=items) as raw, \
+             patch.object(g, "_fetch_member_names", return_value={"ou_1": "张三"}) as members, \
+             patch.object(g, "_save_member_cache") as save:
+            msgs = g.fetch_messages("oc_abc", START, NOW, write_cache=True)
+        self.assertEqual([m["sender"]["name"] for m in msgs], ["张三", "群友ou_9"])
+        raw.assert_called_once()
+        members.assert_called_once_with("oc_abc")
+        save.assert_called_once()
+        self.assertEqual(save.call_args.args[2], {"ou_1", "ou_9"})
+
+    def test_member_failure_falls_back_to_placeholder_names(self):
+        items = [{"message_id": "om_1", "msg_type": "text", "parent_id": None, "create_time": "1798000000000",
+                  "deleted": False, "sender": {"id": "ou_1"}, "body": {"content": '{"text":"hi"}'}}]
+        with patch.object(g, "_load_member_cache", return_value={}), \
+             patch.object(g, "_fetch_raw_items", return_value=items), \
+             patch.object(g, "_fetch_member_names", side_effect=RuntimeError("无权限")), \
+             patch.object(g, "_save_member_cache") as save, \
+             contextlib.redirect_stderr(io.StringIO()):
+            msgs = g.fetch_messages("oc_abc", START, NOW, write_cache=True)
+        self.assertEqual(msgs[0]["sender"]["name"], "群友ou_1")
+        save.assert_not_called()
 
 
 class FakeResponse:
@@ -329,7 +381,7 @@ class TestCallLlm(unittest.TestCase):
 class TestRun(unittest.TestCase):
     def fake_fetch(self, by_chat=None, failing=()):
         by_chat = by_chat or {}
-        def fetch(chat_id, start, end):
+        def fetch(chat_id, start, end, *args, **kwargs):
             if chat_id in failing:
                 raise RuntimeError("HTTP 500")
             return by_chat.get(chat_id, [msg("张三", "默认消息")])
@@ -381,6 +433,21 @@ class TestRun(unittest.TestCase):
         self.assertIn('"llm_calls"', text)
         prompt = calls["llm"][0][-1]["content"]
         self.assertIn("统计：", prompt)
+
+    def test_dry_run_metrics_include_phase_breakdown(self):
+        stack, calls = self.run_main(self.fake_fetch())
+        with stack, contextlib.redirect_stdout(io.StringIO()) as out:
+            rc = g.run(dry_run=True)
+        self.assertEqual(rc, 0)
+        metrics_line = next(l for l in out.getvalue().splitlines() if l.startswith("metrics: "))
+        metrics = json.loads(metrics_line[len("metrics: "):])
+        phases = metrics["phases"]
+        for name in ("fetch", "process", "enrich_links", "llm_summary"):
+            self.assertIn(name, phases)
+            self.assertGreaterEqual(phases[name], 0)
+        self.assertNotIn("preflight", phases)
+        self.assertNotIn("push", phases)
+        self.assertEqual(sum(phases.values()) + metrics["unaccounted_ms"], metrics["duration_ms"])
 
     def test_sends_one_card_and_second_run_uses_cache(self):
         stack, calls = self.run_main(self.fake_fetch())
@@ -478,8 +545,76 @@ class TestRun(unittest.TestCase):
         compress_calls = [m for m in calls["llm"] if m[0]["content"] == g.COMPRESS_PROMPT]
         self.assertGreaterEqual(len(compress_calls), 2)
         self.assertIn('"compressed": true', out.getvalue())
+        metrics_line = next(l for l in out.getvalue().splitlines() if l.startswith("metrics: "))
+        phases = json.loads(metrics_line[len("metrics: "):])["phases"]
+        self.assertIn("llm_compress", phases)
+        self.assertGreaterEqual(phases["llm_compress"], 0)
         final_prompt = calls["llm"][-1][-1]["content"]
         self.assertIn("压缩后的中间要点", final_prompt)
+
+class TestRawMessageAssembly(unittest.TestCase):
+    def raw_item(self, mid, parent=None, ts=1798000000000, msg_type="text", content=None, sender="ou_1"):
+        return {"message_id": mid, "msg_type": msg_type, "parent_id": parent,
+                "create_time": str(ts), "deleted": False, "sender": {"id": sender},
+                "body": {"content": content if content is not None else json.dumps({"text": "hi"})}}
+
+    def test_replies_are_grouped_under_root_and_keep_latest(self):
+        items = [self.raw_item("om_root")]
+        for i in range(60):
+            items.append(self.raw_item("om_r%d" % i, parent="om_root", ts=1798000000000 + i * 1000,
+                                       content=json.dumps({"text": "r%d" % i})))
+        items.append(self.raw_item("om_orphan", parent="om_gone"))
+        msgs = g._assemble_messages(items, {"ou_1": "张三"})
+        self.assertEqual([m["message_id"] for m in msgs], ["om_root"])
+        replies = msgs[0]["thread_replies"]
+        self.assertEqual(len(replies), g.THREAD_REPLIES_PER_THREAD)
+        self.assertEqual(replies[0]["content"], "r10")
+        self.assertEqual(replies[-1]["content"], "r59")
+
+    def test_total_replies_capped_across_threads_prefers_recent(self):
+        items = [self.raw_item("om_root%d" % i) for i in range(11)]
+        counts = {0: 60, 10: 30}
+        for i in range(11):
+            for j in range(counts.get(i, 50)):
+                items.append(self.raw_item("om_r%d_%d" % (i, j), parent="om_root%d" % i,
+                                           ts=1798000000000 + i * 100000 + j * 1000,
+                                           content=json.dumps({"text": "r%d_%d" % (i, j)})))
+        msgs = g._assemble_messages(items, {})
+        by_id = {m["message_id"]: m for m in msgs}
+        self.assertEqual(sum(len(m["thread_replies"]) for m in msgs), g.THREAD_REPLIES_TOTAL)
+        self.assertEqual(len(by_id["om_root10"]["thread_replies"]), 30)
+        # 最早的话题先被截，且保留的是它最近的 20 条（0..59 中的最后 20 条）
+        oldest = by_id["om_root0"]["thread_replies"]
+        self.assertEqual(len(oldest), 20)
+        self.assertEqual(oldest[0]["content"], "r0_40")
+        self.assertEqual(oldest[-1]["content"], "r0_59")
+
+    def test_post_rendering_keeps_text_images_mentions_and_title(self):
+        post = {"title": "标题", "content": [
+            [{"tag": "text", "text": "你好 @_user_1"}],
+            [{"tag": "emotion", "emoji_type": "SMILE"}, {"tag": "img", "image_key": "img_1"},
+             {"tag": "a", "text": "链接", "href": "https://example.com"}],
+        ]}
+        content = g._render_content(
+            "post", json.dumps(post, ensure_ascii=False), [{"key": "@_user_1", "name": "张三"}])
+        self.assertIn("**标题**", content)
+        self.assertIn("你好 @张三", content)
+        self.assertIn(":SMILE:", content)
+        self.assertIn("![Image](img_1)", content)
+        self.assertIn("[链接](https://example.com)", content)
+
+    def test_file_interactive_and_placeholder_types(self):
+        self.assertEqual(g._render_content("file", json.dumps({"file_name": "a.html"}), None), '<file name="a.html"/>')
+        self.assertEqual(g._render_content("interactive", json.dumps({"title": "额度日报"}), None), "[卡片] 额度日报")
+        self.assertEqual(g._render_content("image", "{}", None), "")
+        self.assertEqual(g._render_content("sticker", "{}", None), "")
+        self.assertEqual(g._render_content("text", '{"text":"hi"}', None), "hi")
+
+    def test_placeholder_name_uses_last_four_chars(self):
+        items = [self.raw_item("om_1", sender="ou_abcdef123456")]
+        msgs = g._assemble_messages(items, {})
+        self.assertEqual(msgs[0]["sender"]["name"], "群友3456")
+
 
 if __name__ == "__main__":
     unittest.main()

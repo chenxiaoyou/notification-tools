@@ -67,7 +67,7 @@ class TestGroupWatch(unittest.TestCase):
             {"chat_id": "oc_0", "name": "Kimi Code", "title": "A", "official_senders": []},
             {"chat_id": "oc_1", "name": "GLM Coding", "title": "B", "official_senders": []},
         ]
-        def fake_fetch(chat_id, start, end):
+        def fake_fetch(chat_id, start, end, *args, **kwargs):
             if chat_id == "oc_0":
                 return [msg("张三", "官方将重置额度", message_id="om_ok")], ""
             return [msg("李四", "重置了", message_id="om_fail")], "读取超时"
@@ -132,7 +132,7 @@ class TestGroupWatch(unittest.TestCase):
         self.assertEqual(gw._fetch_start(spec, now, {}), now - datetime.timedelta(minutes=130))
 
     def test_dry_run_prints_hits_without_sending(self):
-        def fake_fetch(chat_id, start, end):
+        def fake_fetch(chat_id, start, end, *args, **kwargs):
             if chat_id == "oc_0":
                 return [msg("张三", "官方将重置额度", message_id="om_1")], ""
             return [], ""
@@ -150,7 +150,7 @@ class TestGroupWatch(unittest.TestCase):
     def test_run_sends_card_and_dedupes_seen_ids(self):
         store = {}
         sent = []
-        def fake_fetch(chat_id, start, end):
+        def fake_fetch(chat_id, start, end, *args, **kwargs):
             return [msg("张三", "官方将重置额度", message_id="om_1")], ""
         def fake_load(): return json.loads(json.dumps(store))
         def fake_save(data): store.clear(); store.update(json.loads(json.dumps(data)))

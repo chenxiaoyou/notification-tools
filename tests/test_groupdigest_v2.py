@@ -7,6 +7,7 @@ import io
 import json
 import os
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -69,12 +70,22 @@ class TestLinks(unittest.TestCase):
             def read(self, *a): return html
             def __enter__(self): return self
             def __exit__(self, *a): return False
-        with patch.object(g.urllib.request, "urlopen", return_value=Resp()):
+        class Opener:
+            def open(self, req, timeout=None):
+                return Resp()
+        with patch.object(g, "detect_proxy", return_value=None), \
+             patch.object(g.urllib.request, "build_opener", return_value=Opener()):
             info = g._fetch_link_title("https://example.com/x")
         self.assertIn("Hello Repo", info)
         self.assertIn("A demo repo", info)
+        with patch.object(g, "detect_proxy", return_value="http://127.0.0.1:7890"), \
+             patch.object(g.urllib.request, "build_opener", return_value=Opener()) as mock_build:
+            g.enrich_link_titles([{"error": "", "msg_urls": ["https://example.com/x"]}])
+        handler = mock_build.call_args.args[0]
+        self.assertIn("http://127.0.0.1:7890", handler.proxies.values())
         results = [{"error": "", "msg_urls": ["https://example.com/x"]}]
-        with patch.object(g, "_fetch_link_title", return_value="标题"):
+        with patch.object(g, "detect_proxy", return_value=None), \
+             patch.object(g, "_fetch_link_title", return_value="标题"):
             g.enrich_link_titles(results)
         self.assertEqual(results[0]["link_info"], ["https://example.com/x → 标题"])
 
@@ -219,6 +230,28 @@ class TestPlaceholderAndConfig(unittest.TestCase):
         call = metrics["llm_calls"][0]
         self.assertEqual(call["reasoning_tokens"], 0)
         self.assertAlmostEqual(call["list_cost_usd"], 0.0012)
+        self.assertEqual(call["label"], "summary")
+
+    def test_call_llm_label_is_recorded_for_compress(self):
+        payload = {"choices": [{"finish_reason": "stop", "message": {"content": "ok"}}],
+                   "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
+        class Resp:
+            def read(self): return json.dumps(payload).encode()
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        env = {"DIGEST_LLM_BASE_URL": "https://llm.example.com/v1", "DIGEST_LLM_API_KEY": "test-key"}
+        metrics = {"llm_calls": []}
+        with patch.dict(os.environ, env, clear=False), patch.object(g.urllib.request, "urlopen", return_value=Resp()):
+            g.call_llm([{"role": "user", "content": "hi"}], metrics=metrics, label="compress")
+        self.assertEqual(metrics["llm_calls"][0]["label"], "compress")
+
+    def test_mark_phase_accumulates_and_ignores_missing_metrics(self):
+        g._mark_phase(None, "fetch", time.monotonic())
+        metrics = {}
+        g._mark_phase(metrics, "fetch", time.monotonic() - 0.05)
+        g._mark_phase(metrics, "fetch", time.monotonic())
+        self.assertGreaterEqual(metrics["phases"]["fetch"], 50)
+        self.assertNotIn("fetch", {k for k in metrics if k != "phases"})
 
 
 class TestAutosyncDefaults(unittest.TestCase):
