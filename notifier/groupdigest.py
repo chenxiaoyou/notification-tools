@@ -1223,7 +1223,7 @@ def _run(dry_run: bool) -> int:
     results = collect(now, start)
     failed = [r for r in results if r.get("error")]
     if len(failed) == len(results):
-        raise RuntimeError("四个群的消息都读取失败，无法生成摘要")
+        raise RuntimeError("%d 个群的消息都读取失败，无法生成摘要" % len(results))
     enrich_link_titles(results)
     top_highlights = summarize(results, start, now, write_cache=not dry_run, metrics=metrics) or []
     results = sort_results(results)

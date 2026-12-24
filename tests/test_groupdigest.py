@@ -434,7 +434,7 @@ class TestRun(unittest.TestCase):
         self.assertEqual(calls["cards"], [])
         self.assertEqual(calls["llm"], [])
         self.assertEqual(len(calls["alerts"]), 1)
-        self.assertIn("四个群的消息都读取失败", calls["alerts"][0])
+        self.assertIn("4 个群的消息都读取失败", calls["alerts"][0])
 
     def test_no_messages_skips_llm(self):
         empty = [msg("x", "sys", mtype="system")]
