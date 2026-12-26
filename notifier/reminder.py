@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 from . import feishu, state
 from .config import BEIJING, WEEKDAYS, md_escape, now_beijing
@@ -65,7 +65,7 @@ RUN_LINES = (
 )
 
 # 每天的时间块。cron 在各块开始时刻运行 `remind start`；0:00–7:00 睡觉由 0:00 的收尾卡片提醒。
-# 标题、提示语、打气语和配色都是随机选的 (文案尽量避开上一次)，让每天同一时段有点新鲜感。
+# 标题、提示语、打气语和配色都是随机选的 (文案尽量避开上一次)，语录避开最近 28 条，让每天同一时段有点新鲜感。
 DAY_SLOTS = (
     Slot(
         start=(7, 30), end=(8, 0), name="跑步 2km",
@@ -204,12 +204,62 @@ QUOTES = [
     ("你热爱生命吗？那么别浪费时间，因为时间是生命的材料。", "富兰克林"),
     ("跌倒七次，站起来八次。", "日本谚语"),
     ("世界上只有一种真正的英雄主义，那就是在认清生活的真相之后依然热爱生活。", "罗曼·罗兰"),
+    ("生于忧患，死于安乐。", "孟子《告子下》"),
+    ("富贵不能淫，贫贱不能移，威武不能屈。", "孟子《滕文公下》"),
+    ("穷则独善其身，达则兼善天下。", "孟子《尽心上》"),
+    ("知人者智，自知者明。胜人者有力，自胜者强。", "老子《道德经》"),
+    ("合抱之木，生于毫末；九层之台，起于累土。", "老子《道德经》"),
+    ("玉不琢，不成器；人不学，不知道。", "《礼记·学记》"),
+    ("凡事预则立，不预则废。", "《礼记·中庸》"),
+    ("博观而约取，厚积而薄发。", "苏轼《稼说送张琥》"),
+    ("粗缯大布裹生涯，腹有诗书气自华。", "苏轼《和董传留别》"),
+    ("会当凌绝顶，一览众山小。", "杜甫《望岳》"),
+    ("山重水复疑无路，柳暗花明又一村。", "陆游《游山西村》"),
+    ("千淘万漉虽辛苦，吹尽狂沙始到金。", "刘禹锡《浪淘沙》"),
+    ("沉舟侧畔千帆过，病树前头万木春。", "刘禹锡《酬乐天扬州初逢席上见赠》"),
+    ("天生我材必有用，千金散尽还复来。", "李白《将进酒》"),
+    ("黄沙百战穿金甲，不破楼兰终不还。", "王昌龄《从军行》"),
+    ("明日复明日，明日何其多。我生待明日，万事成蹉跎。", "钱福《明日歌》"),
+    ("志不立，天下无可成之事。", "王阳明《教条示龙场诸生》"),
+    ("非淡泊无以明志，非宁静无以致远。", "诸葛亮《诫子书》"),
+    ("勤能补拙是良训，一分辛苦一分才。", "华罗庚"),
+    ("读万卷书，行万里路。", "董其昌《画禅室随笔》"),
+    ("三人行，必有我师焉。", "孔子《论语·述而》"),
+    ("工欲善其事，必先利其器。", "孔子《论语·卫灵公》"),
+    ("骐骥一跃，不能十步；驽马十驾，功在不舍。", "荀子《劝学》"),
+    ("青，取之于蓝，而青于蓝；冰，水为之，而寒于水。", "荀子《劝学》"),
+    ("读书使人充实，讨论使人机智，笔记使人准确。", "培根《论读书》"),
+    ("书籍是人类进步的阶梯。", "高尔基"),
+    ("行百里者半九十。", "《战国策·秦策五》"),
+    ("有志者事竟成。", "《后汉书·耿弇传》"),
+    ("少年易老学难成，一寸光阴不可轻。", "朱熹《劝学诗》"),
+    ("好记性不如烂笔头。", "中国谚语"),
 ]
 
 
-def pick(last_index: Optional[int] = None) -> int:
-    """随机挑一条语录，避开上一条。"""
-    return random.choice([i for i in range(len(QUOTES)) if i != last_index])
+# 最近多少条提醒内不重复同一条语录（每天 3 条学习提醒，28 条约 9 天）。
+QUOTE_COOLDOWN = 28
+
+
+def pick_quote(record: dict) -> Tuple[int, List[int]]:
+    """随机抽一条语录，避开最近用过的若干条，尽量不重复。"""
+    total = len(QUOTES)
+    raw = record.get("quote_recent")
+    recent: List[int] = []
+    if isinstance(raw, list):
+        for value in raw:
+            if isinstance(value, int) and 0 <= value < total and value not in recent:
+                recent.append(value)
+    last = record.get("last_index")
+    if not recent and isinstance(last, int) and 0 <= last < total:
+        recent = [last]
+    recent = recent[:QUOTE_COOLDOWN]
+    excluded = set(recent)
+    candidates = [i for i in range(total) if i not in excluded]
+    if not candidates:
+        candidates = [i for i in range(total) if i != last] or list(range(total))
+    index = random.choice(candidates)
+    return index, ([index] + recent)[:QUOTE_COOLDOWN]
 
 
 def pick_line(lines, last=None) -> str:
@@ -254,8 +304,12 @@ def _date_text(now: datetime) -> str:
 
 
 def _schedule_name(slot: Slot) -> str:
-    """排期展示名：睡觉时段只有一个 emoji，补成可读文案。"""
-    return "💤 睡觉" if slot is SLEEP_SLOT else slot.name
+    """排期展示名：补全睡觉时段，并区分上午/下午两个 Agent 时段。"""
+    if slot is SLEEP_SLOT:
+        return "💤 睡觉"
+    if slot.name == "Agent":
+        return "上午 Agent" if slot.start == (8, 0) else "下午 Agent"
+    return slot.name
 
 
 def _tomorrow_schedule() -> str:
@@ -269,14 +323,14 @@ def _checklist_block(flavor: Flavor) -> dict:
         "padding": "8px 10px 10px 10px", "vertical_spacing": "6px",
         "elements": [
             feishu.md("**今天的收尾两件事**"),
-            feishu.md("☐ 做今天的总结"),
-            feishu.md("☐ 制定明天的计划"),
+            feishu.md("☐ **做今天的总结**"),
+            feishu.md("☐ **制定明天的计划**"),
             feishu.note(md_escape(flavor.tip)),
         ],
     }
 
 
-def _schedule_block() -> dict:
+def _schedule_block(tomorrow_text: str) -> dict:
     rows = []
     for slot in ALL_SLOTS:
         rows.append({
@@ -294,7 +348,7 @@ def _schedule_block() -> dict:
         "tag": "interactive_container", "width": "fill", "has_border": True,
         "border_color": "grey-300", "corner_radius": "8px",
         "padding": "8px 10px 10px 10px", "vertical_spacing": "6px",
-        "elements": [feishu.md("**明天安排**")] + rows,
+        "elements": [feishu.md("**明天安排** <font color='grey'>%s</font>" % md_escape(tomorrow_text))] + rows,
     }
 
 
@@ -356,12 +410,14 @@ def build_end(now: datetime, flavor: Optional[Flavor] = None):
     # cron 的 24:00 是次日 0 点触发，算作刚结束的那一天
     day = now - timedelta(days=1) if now.hour == 0 else now
     date_text = _date_text(day)
-    subtitle = "%s · %s" % (date_text, SLEEP_SLOT.period)
+    subtitle = date_text
+    tomorrow = day + timedelta(days=1)
+    tomorrow_text = "%s 周%s" % (tomorrow.strftime("%m-%d"), WEEKDAYS[tomorrow.weekday()])
     schedule = _tomorrow_schedule()
     flavor = flavor or choose_flavor(SLEEP_SLOT, {})
     elements = [
         _checklist_block(flavor),
-        _schedule_block(),
+        _schedule_block(tomorrow_text),
         feishu.md(flavor.cheer),
     ]
     card = feishu.make_card(flavor.title, subtitle, flavor.template, elements)
@@ -406,11 +462,12 @@ def _run(dry_run: bool = False, force: bool = False, mode: str = "end") -> int:
         print("Reminder：10 分钟内已经发过，跳过。")
         return 0
     index = None
+    quote_recent: Optional[List[int]] = None
     if mode == "start":
         slot = slot_at(now)
         target = slot or GENERIC_SLOT
         if target.quote:
-            index = pick(record.get("last_index"))
+            index, quote_recent = pick_quote(record)
         flavor = choose_flavor(target, record)
         card, fallback, subtitle = build_start(now, index, flavor)
     else:
@@ -425,6 +482,7 @@ def _run(dry_run: bool = False, force: bool = False, mode: str = "end") -> int:
     record["last_mode"] = mode
     if index is not None:
         record["last_index"] = index
+        record["quote_recent"] = quote_recent
     record["last_cheer"] = flavor.cheer
     record["last_title"] = flavor.title
     record["last_tip"] = flavor.tip

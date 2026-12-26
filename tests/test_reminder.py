@@ -38,17 +38,37 @@ def at(hour, minute=0):
 
 
 class TestStartCard(unittest.TestCase):
-    def test_pick_avoids_last_index(self):
-        for last in range(len(r.QUOTES)):
-            self.assertNotEqual(r.pick(last), last)
-        self.assertIn(r.pick(None), range(len(r.QUOTES)))
+    def test_quote_pool_has_no_duplicates(self):
+        texts = [quote for quote, _author in r.QUOTES]
+        self.assertEqual(len(texts), len(set(texts)))
+
+    def test_pick_quote_avoids_recent_cooldown(self):
+        record = {"last_index": 0}
+        drawn = []
+        for step in range(len(r.QUOTES) * 3):
+            index, recent = r.pick_quote(record)
+            if step == 0:
+                self.assertNotEqual(index, 0)
+            self.assertNotIn(index, drawn[-r.QUOTE_COOLDOWN:])
+            drawn.append(index)
+            record["last_index"] = index
+            record["quote_recent"] = recent
+        self.assertEqual(len(recent), r.QUOTE_COOLDOWN)
+        self.assertEqual(sorted(recent), sorted(drawn[-r.QUOTE_COOLDOWN:]))
+        self.assertGreater(len(set(drawn)), r.QUOTE_COOLDOWN)
+
+    def test_pick_quote_ignores_corrupt_recent(self):
+        record = {"last_index": None, "quote_recent": "bad"}
+        index, recent = r.pick_quote(record)
+        self.assertIn(index, range(len(r.QUOTES)))
+        self.assertEqual(recent, [index])
 
     def test_pick_line_avoids_last(self):
         self.assertNotEqual(r.pick_line(("a", "b"), "a"), "a")
         self.assertEqual(r.pick_line(("only",), "only"), "only")
 
     def test_focus_slot_shows_slot_quote_cheer_and_tip(self):
-        index = r.pick(0)
+        index, _recent = r.pick_quote({"last_index": 0})
         quote, author = r.QUOTES[index]
         card, fallback, subtitle = r.build_start(MORNING, index)
         self.assertEqual(subtitle, "2026-12-20 周日 · 8:00–12:00")
@@ -130,7 +150,7 @@ class TestStartCard(unittest.TestCase):
 
     def test_build_end_lists_summary_plan_sleep_and_tomorrow_schedule(self):
         card, fallback, subtitle = r.build_end(NIGHT)
-        self.assertEqual(subtitle, "2026-12-20 周日 · 0:00–7:00")
+        self.assertEqual(subtitle, "2026-12-20 周日")
         self.assertIn(card["header"]["title"]["content"], r.SLEEP_SLOT.titles)
         self.assertEqual(card["header"]["subtitle"]["content"], subtitle)
         self.assertIn("做今天的总结", fallback)
@@ -152,13 +172,20 @@ class TestStartCard(unittest.TestCase):
         rows = [el for el in blocks[1]["elements"] if el.get("tag") == "column_set"]
         self.assertEqual(len(rows), len(r.ALL_SLOTS))
         self.assertIn("💤 睡觉", joined)
+        self.assertIn("**明天安排** <font color='grey'>12-21 周一</font>", joined)
+        self.assertIn("· 8:00–12:00 上午 Agent", fallback)
+        self.assertIn("· 13:00–17:30 下午 Agent", fallback)
+        self.assertIn("☐ **做今天的总结**", joined)
+        self.assertIn("☐ **制定明天的计划**", joined)
 
     def test_build_end_at_midnight_belongs_to_previous_day(self):
         midnight = datetime.datetime(2026, 12, 21, 0, 0, tzinfo=r.BEIJING)
         card, fallback, subtitle = r.build_end(midnight)
-        self.assertEqual(subtitle, "2026-12-20 周日 · 0:00–7:00")
-        self.assertEqual(card["header"]["subtitle"]["content"], "2026-12-20 周日 · 0:00–7:00")
+        self.assertEqual(subtitle, "2026-12-20 周日")
+        self.assertEqual(card["header"]["subtitle"]["content"], "2026-12-20 周日")
         self.assertIn("2026-12-20 周日", fallback)
+        joined = "\n".join(card_texts(card))
+        self.assertIn("**明天安排** <font color='grey'>12-21 周一</font>", joined)
 
 
 class TestRun(unittest.TestCase):
@@ -189,6 +216,7 @@ class TestRun(unittest.TestCase):
         self.assertEqual(record["last_sent_at"], MORNING.isoformat())
         self.assertEqual(record["last_mode"], "start")
         self.assertNotEqual(record["last_index"], 0)
+        self.assertEqual(record["quote_recent"], [record["last_index"], 0])
         slot = MORNING_AGENT
         self.assertIn(record["last_cheer"], slot.lines)
         self.assertIn(record["last_title"], slot.titles)
