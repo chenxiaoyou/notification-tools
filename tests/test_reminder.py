@@ -16,8 +16,21 @@ LUNCH = next(s for s in r.DAY_SLOTS if s.name == "午餐午休")
 
 
 def card_texts(card):
-    """卡片正文各元素的文本。"""
-    return [element["content"] for element in card["body"]["elements"]]
+    """卡片正文各元素的文本（递归包含容器与分栏里的 markdown）。"""
+    texts = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            if node.get("tag") == "markdown" and isinstance(node.get("content"), str):
+                texts.append(node["content"])
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(card["body"]["elements"])
+    return texts
 
 
 def at(hour, minute=0):
@@ -124,13 +137,21 @@ class TestStartCard(unittest.TestCase):
         self.assertIn("制定明天的计划", fallback)
         joined = "\n".join(card_texts(card))
         for slot in r.ALL_SLOTS:
-            line = "· %s %s" % (slot.period, slot.name)
-            self.assertIn(line, fallback)
-            self.assertIn(line, joined)
+            name = r._schedule_name(slot)
+            self.assertIn("· %s %s" % (slot.period, name), fallback)
+            self.assertIn(slot.period, joined)
+            self.assertIn("**%s**" % name, joined)
         cheer = next(line for line in r.SLEEP_LINES if line in fallback)
         self.assertIn(cheer, joined)
         self.assertTrue(any(tip in fallback for tip in r.SLEEP_SLOT.tips))
         self.assertIn(card["header"]["template"], r.SLEEP_SLOT.templates)
+        blocks = [el for el in card["body"]["elements"] if el.get("tag") == "interactive_container"]
+        self.assertEqual(len(blocks), 2)
+        self.assertEqual(blocks[0]["background_style"], "grey-50")
+        self.assertTrue(blocks[1]["has_border"])
+        rows = [el for el in blocks[1]["elements"] if el.get("tag") == "column_set"]
+        self.assertEqual(len(rows), len(r.ALL_SLOTS))
+        self.assertIn("💤 睡觉", joined)
 
     def test_build_end_at_midnight_belongs_to_previous_day(self):
         midnight = datetime.datetime(2026, 12, 21, 0, 0, tzinfo=r.BEIJING)

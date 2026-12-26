@@ -551,8 +551,8 @@ def pct_span(pct: float) -> str:
     return "<font color='%s'>%s</font>" % (color, text)
 
 
-def trend_line_md(item: Dict[str, Any]) -> str:
-    """卡片用的趋势行: 涨/转涨/连涨标红, 跌/转跌/连跌标绿, 周涨跌数字按正负着色。"""
+def stats_line_md(item: Dict[str, Any]) -> str:
+    """趋势与周内涨跌：连涨 2 周 · 4 个交易日 2 涨 2 跌。"""
     if item["change"] is None:
         return ""
     sep = "<font color='grey'> · </font>"
@@ -562,17 +562,22 @@ def trend_line_md(item: Dict[str, Any]) -> str:
             trend_color(item["trend"]), md_escape(item["trend"])))
     total_days = item["up_days"] + item["down_days"]
     if total_days:
-        bits = ["<font color='grey'>%d 日</font>" % total_days]
+        bits = ["<font color='grey'>%d 个交易日</font>" % total_days]
         if item["up_days"]:
             bits.append("<font color='red'>%d 涨</font>" % item["up_days"])
         if item["down_days"]:
             bits.append("<font color='green'>%d 跌</font>" % item["down_days"])
         parts.append(" ".join(bits))
-    if item["pct_series"]:
-        arrow = "<font color='grey'> → </font>"
-        spans = [pct_span(pct) for pct in item["pct_series"]]
-        parts.append("<font color='grey'>近 %d 周</font> %s" % (len(item["pct_series"]), arrow.join(spans)))
     return sep.join(parts)
+
+
+def weeks_line_md(item: Dict[str, Any]) -> str:
+    """近 N 周周涨跌走势：近 4 周 +5.0% → -2.0% → ...。"""
+    if item["change"] is None or not item["pct_series"]:
+        return ""
+    arrow = "<font color='grey'> → </font>"
+    spans = [pct_span(pct) for pct in item["pct_series"]]
+    return "<font color='grey'>近 %d 周</font> %s" % (len(item["pct_series"]), arrow.join(spans))
 
 
 def trend_line(item: Dict[str, Any]) -> str:
@@ -612,25 +617,49 @@ def _change_text(item: Dict[str, Any]) -> Tuple[str, str]:
 
 
 def header_title(now) -> str:
-    return "大模型厂商股价周报 · %s 周%s" % (now.strftime("%m-%d"), WEEKDAYS[now.weekday()])
+    return "股价周报 · %s 周%s" % (now.strftime("%m-%d"), WEEKDAYS[now.weekday()])
 
 
-def period_label(start: date, end: date) -> str:
-    return "统计区间 %s ~ %s" % (start.strftime("%m-%d"), end.strftime("%m-%d"))
-
-
-def row_md(item: Dict[str, Any]) -> str:
+def stock_block(item: Dict[str, Any]) -> Dict[str, Any]:
+    """单只股票的小卡片：首行左右对齐公司与周涨跌，下面分行展示趋势和近 N 周。"""
     color, text = _change_text(item)
-    lines = [
-        "**%s** <font color='grey'>%s</font>  <font color='%s'>%s</font>" % (
-            md_escape(item["name"]), md_escape(item["ticker"]), color, text)
-    ]
-    detail = trend_line_md(item)
-    if detail:
-        lines.append(detail)
+    header = {
+        "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "8px",
+        "columns": [
+            {"tag": "column", "width": "weighted", "weight": 1, "elements": [
+                {"tag": "markdown", "content": "**%s** <font color='grey'>%s</font>" % (
+                    md_escape(item["name"]), md_escape(item["ticker"]))},
+            ]},
+            {"tag": "column", "width": "110px", "elements": [
+                {"tag": "markdown", "content": "**<font color='%s'>%s</font>**" % (color, text),
+                 "text_align": "right"},
+            ]},
+        ],
+    }
+    elements: List[Dict[str, Any]] = [header]
+    stats = stats_line_md(item)
+    if stats:
+        elements.append(feishu.md(stats))
+    weeks = weeks_line_md(item)
+    if weeks:
+        elements.append(feishu.md(weeks))
     if item.get("stale_note"):
-        lines.append("<font color='orange'>%s</font>" % md_escape(item["stale_note"]))
-    return "\n".join(lines)
+        elements.append(feishu.md("<font color='orange'>%s</font>" % md_escape(item["stale_note"])))
+    return {
+        "tag": "interactive_container", "width": "fill", "has_border": True,
+        "border_color": "grey-300", "corner_radius": "8px",
+        "padding": "8px 10px 8px 10px", "vertical_spacing": "4px",
+        "elements": elements,
+    }
+
+
+def overview_block(summary: str) -> Dict[str, Any]:
+    return {
+        "tag": "interactive_container", "width": "fill",
+        "background_style": "grey-50", "corner_radius": "8px",
+        "padding": "8px 10px 8px 10px", "vertical_spacing": "4px",
+        "elements": [feishu.md("**本周概览**"), feishu.md(md_escape(summary))],
+    }
 
 
 def build_card(
@@ -644,24 +673,23 @@ def build_card(
     summary = (analysis or {}).get("summary") or ""
     reasons = (analysis or {}).get("reasons") or []
     if summary:
-        elements.append(feishu.md("**本周概览**\n%s" % md_escape(summary)))
+        elements.append(overview_block(summary))
     for code, label, _symbol in MARKETS:
         rows = [item for item in items if item["market"] == code]
         if not rows:
             continue
-        lines = ["**%s**" % label] + [row_md(item) for item in rows]
-        elements.append(feishu.md("\n".join(lines)))
+        elements.append(feishu.md("**%s**" % label))
+        elements.extend(stock_block(item) for item in rows)
     if reasons:
-        lines = ["**原因分析**"]
-        lines.extend(
-            "• **%s**：%s" % (md_escape(entry["name"]), md_escape(entry["text"]))
+        elements.append({"tag": "hr", "margin": "2px 0"})
+        elements.append(feishu.md("**原因分析**"))
+        elements.extend(
+            feishu.md("**%s**：%s" % (md_escape(entry["name"]), md_escape(entry["text"])))
             for entry in reasons
         )
-        elements.append(feishu.md("\n".join(lines)))
     else:
         elements.append(feishu.note("AI 原因分析暂不可用，先看本周走势"))
-    subtitle = "%s · %d 家" % (period_label(start, end), len(items))
-    return feishu.make_card(header_title(now), subtitle, "blue", elements)
+    return feishu.make_card(header_title(now), None, "blue", elements)
 
 
 def plain_text(
@@ -671,7 +699,7 @@ def plain_text(
     start: date,
     end: date,
 ) -> str:
-    lines = [header_title(now), "%s · %d 家" % (period_label(start, end), len(items))]
+    lines = [header_title(now)]
     summary = (analysis or {}).get("summary") or ""
     reasons = (analysis or {}).get("reasons") or []
     if summary:
@@ -681,7 +709,9 @@ def plain_text(
         if not rows:
             continue
         lines.extend(["", label])
-        for item in rows:
+        for index, item in enumerate(rows):
+            if index:
+                lines.append("")
             _color, text = _change_text(item)
             lines.append("%s (%s)  %s" % (item["name"], item["ticker"], text))
             detail = trend_line(item)
@@ -691,7 +721,9 @@ def plain_text(
                 lines.append("  " + str(item["stale_note"]))
     if reasons:
         lines.extend(["", "原因分析"])
-        for entry in reasons:
+        for index, entry in enumerate(reasons):
+            if index:
+                lines.append("")
             lines.append("• %s: %s" % (entry["name"], entry["text"]))
     else:
         lines.append("AI 原因分析暂不可用, 先看本周走势")

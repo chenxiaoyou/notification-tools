@@ -118,6 +118,15 @@ class TestParseEvents(unittest.TestCase):
         self.assertEqual(signal.scope, "所有付费用户")
         self.assertEqual(signal.key, "aihot:reset-2134162240869916889-1-1:2134162240869916889")
 
+    def test_duplicate_events_for_same_post_are_deduped(self):
+        payload = event_payload()
+        duplicate = json.loads(json.dumps(payload["events"][0]))
+        duplicate["id"] = "reset-another-event-2-1"
+        payload["events"].append(duplicate)
+        signals = c.parse_events(payload)
+        self.assertEqual(len(signals), 1)
+        self.assertEqual(signals[0].post_id, "2134413765903069224")
+
     def test_event_without_posts_falls_back_to_updated_at(self):
         payload = event_payload(posts=[])
         signal = c.parse_events(payload)[0]
@@ -176,6 +185,15 @@ class TestRun(unittest.TestCase):
         self.assertEqual(saved["codex"]["seen_ids"],
                          ["aihot:reset-1:1001", "aihot:reset-2:1002", "aihot:reset-3:1003"])
 
+    def test_scheduled_card_title_is_codex_reset_without_source_note(self):
+        scheduled = signal(1)
+        scheduled.kind = "scheduled"
+        card = c._signal_card(scheduled)
+        self.assertEqual(card["header"]["title"]["content"], "Codex 重置")
+        body = json.dumps(card, ensure_ascii=False)
+        self.assertNotIn("来源：", body)
+        self.assertNotIn("请以 Codex 设置页的实际用量为准", body)
+
     def test_new_signal_is_sent_once(self):
         state = {"codex": {"baseline_done": True,
                            "seen_ids": ["aihot:reset-1:1001", "aihot:reset-2:1002", "aihot:reset-3:1003"]}}
@@ -184,6 +202,15 @@ class TestRun(unittest.TestCase):
         self.assertEqual(len(sent), 1)
         self.assertIn("aihot:reset-4:1004", saved["codex"]["seen_ids"])
         rc, sent, _ = run({"codex": saved["codex"]}, [signal(1), signal(4), signal(2), signal(3)])
+        self.assertEqual(sent, [])
+
+    def test_duplicate_post_with_new_event_id_is_not_resent(self):
+        original = signal(1)
+        duplicate = signal(1)
+        duplicate.event_id = "reset-renamed-event"
+        state = {"codex": {"baseline_done": True, "seen_ids": [original.key]}}
+        rc, sent, _ = run(state, [duplicate])
+        self.assertEqual(rc, 0)
         self.assertEqual(sent, [])
 
     def test_confirmation_post_on_same_event_counts_as_new_signal(self):

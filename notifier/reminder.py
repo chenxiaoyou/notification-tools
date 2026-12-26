@@ -253,8 +253,49 @@ def _date_text(now: datetime) -> str:
     return "%s 周%s" % (now.strftime("%Y-%m-%d"), WEEKDAYS[now.weekday()])
 
 
+def _schedule_name(slot: Slot) -> str:
+    """排期展示名：睡觉时段只有一个 emoji，补成可读文案。"""
+    return "💤 睡觉" if slot is SLEEP_SLOT else slot.name
+
+
 def _tomorrow_schedule() -> str:
-    return "\n".join("· %s %s" % (slot.period, slot.name) for slot in ALL_SLOTS)
+    return "\n".join("· %s %s" % (slot.period, _schedule_name(slot)) for slot in ALL_SLOTS)
+
+
+def _checklist_block(flavor: Flavor) -> dict:
+    return {
+        "tag": "interactive_container", "width": "fill",
+        "background_style": "grey-50", "corner_radius": "8px",
+        "padding": "8px 10px 10px 10px", "vertical_spacing": "6px",
+        "elements": [
+            feishu.md("**今天的收尾两件事**"),
+            feishu.md("☐ 做今天的总结"),
+            feishu.md("☐ 制定明天的计划"),
+            feishu.note(md_escape(flavor.tip)),
+        ],
+    }
+
+
+def _schedule_block() -> dict:
+    rows = []
+    for slot in ALL_SLOTS:
+        rows.append({
+            "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "8px",
+            "columns": [
+                {"tag": "column", "width": "92px", "elements": [
+                    {"tag": "markdown", "content": "<font color='grey'>%s</font>" % slot.period},
+                ]},
+                {"tag": "column", "width": "weighted", "weight": 1, "elements": [
+                    {"tag": "markdown", "content": "**%s**" % md_escape(_schedule_name(slot))},
+                ]},
+            ],
+        })
+    return {
+        "tag": "interactive_container", "width": "fill", "has_border": True,
+        "border_color": "grey-300", "corner_radius": "8px",
+        "padding": "8px 10px 10px 10px", "vertical_spacing": "6px",
+        "elements": [feishu.md("**明天安排**")] + rows,
+    }
 
 
 def build_start(now: datetime, index: Optional[int], flavor: Optional[Flavor] = None):
@@ -319,21 +360,21 @@ def build_end(now: datetime, flavor: Optional[Flavor] = None):
     schedule = _tomorrow_schedule()
     flavor = flavor or choose_flavor(SLEEP_SLOT, {})
     elements = [
-        feishu.md("**今天的收尾两件事**"),
-        feishu.md("☐ 做今天的总结\n☐ 制定明天的计划"),
-        feishu.md("**明天安排**\n" + schedule),
+        _checklist_block(flavor),
+        _schedule_block(),
         feishu.md(flavor.cheer),
-        feishu.note(flavor.tip),
     ]
     card = feishu.make_card(flavor.title, subtitle, flavor.template, elements)
     fallback = "\n".join([
         "%s（%s）" % (flavor.title, subtitle),
         "1. 做今天的总结",
         "2. 制定明天的计划",
+        flavor.tip,
+        "",
         "明天安排：",
         schedule,
+        "",
         flavor.cheer,
-        flavor.tip,
     ])
     return card, fallback, subtitle
 

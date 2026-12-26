@@ -51,6 +51,15 @@ class TestSendPayload(unittest.TestCase):
         self.assertEqual(sent_types(mock_open), ["interactive", "interactive"])
         self.assertEqual(mock_sleep.call_args_list[0].args, (f.RATE_LIMIT_DELAYS[0],))
 
+    def test_chat_rate_limit_retries_same_card_until_success(self):
+        with patch.object(
+            f.urllib.request, "urlopen", side_effect=responses(11233, 0)
+        ) as mock_open, patch.object(f.time, "sleep") as mock_sleep, \
+             contextlib.redirect_stderr(io.StringIO()):
+            f.send_card({"schema": "2.0"}, fallback_text="降级文本", webhook=HOOK, secret="")
+        self.assertEqual(sent_types(mock_open), ["interactive", "interactive"])
+        self.assertEqual(mock_sleep.call_args_list[0].args, (f.RATE_LIMIT_DELAYS[0],))
+
     def test_retries_all_rate_limit_delays_without_text_fallback(self):
         codes = [11232] * (len(f.RATE_LIMIT_DELAYS) + 1) + [0]
         with patch.object(

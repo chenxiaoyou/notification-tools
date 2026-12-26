@@ -20,9 +20,9 @@ class FeishuError(RuntimeError):
     """飞书明确拒绝了消息，或者网络重试后仍失败。"""
 
 
-# 飞书整点高峰等场景会返回 11232 (frequency limited)，等几秒重试通常就能成功。
-# 卡片被限流时不应立刻降级成纯文本，否则群里会突然出现一条没有卡片样式的消息。
-RATE_LIMIT_CODES = {11232}
+# 飞书整点高峰等场景会返回 11232 (frequency limited)，群消息过密会返回 11233 (chat rate limit)，
+# 等几秒重试通常就能成功。卡片被限流时不应立刻降级成纯文本，否则群里会突然出现一条没有卡片样式的消息。
+RATE_LIMIT_CODES = {11232, 11233}
 RATE_LIMIT_DELAYS = (2, 5, 10, 15)
 
 

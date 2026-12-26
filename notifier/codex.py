@@ -34,7 +34,7 @@ KIND_LABELS = {
 }
 KIND_TITLES = {
     "completed": "Codex 重置了",
-    "scheduled": "Codex 重置排期",
+    "scheduled": "Codex 重置",
     "general": "Codex 重置动态",
 }
 KIND_TEMPLATES = {
@@ -183,7 +183,23 @@ def parse_events(payload: Dict[str, Any]) -> List[Signal]:
             scope=str(scope),
         ))
     signals.sort(key=lambda signal: signal.created, reverse=True)
-    return signals
+    # 同一来源帖可能被 AIHOT 拆成多条 event_id 不同的事件，按帖子去重，避免重复推送。
+    unique: List[Signal] = []
+    seen_posts = set()
+    for signal in signals:
+        if signal.post_id in seen_posts:
+            continue
+        seen_posts.add(signal.post_id)
+        unique.append(signal)
+    return unique
+
+
+def _seen_signal(signal: Signal, seen: set) -> bool:
+    """同一来源帖换了一个 event_id 再次出现时，仍按帖子 ID 视为已发送。"""
+    if signal.key in seen:
+        return True
+    suffix = ":" + signal.post_id
+    return any(key.startswith("aihot:") and key.endswith(suffix) for key in seen)
 
 
 def fetch_signals() -> List[Signal]:
@@ -213,9 +229,6 @@ def _signal_card(signal: Signal) -> Dict:
         elements.append(feishu.md("**内容**\n" + md_escape(_excerpt(signal.text))))
     elements.append(feishu.md(
         feishu.link("查看原帖", signal.url) + " · " + feishu.link("AIHOT 监控页", AIHOT_MONITOR_URL)
-    ))
-    elements.append(feishu.note(
-        "来源：AIHOT 额度重置监控（aihot.news/codex-reset）· 请以 Codex 设置页的实际用量为准。"
     ))
     subtitle = "%s · %s" % (
         cut(signal.title or signal.label or "Codex 重置", 24),
@@ -279,7 +292,7 @@ def _run(dry_run: bool = False, force: bool = False) -> int:
                 % len(signals)
             )
             return 0
-        new_signals = [signal for signal in signals if signal.key not in seen]
+        new_signals = [signal for signal in signals if not _seen_signal(signal, seen)]
         if force:
             new_signals = signals
         if not new_signals:
@@ -309,7 +322,7 @@ def _run(dry_run: bool = False, force: bool = False) -> int:
             print("Codex：已记录基线（%d 条现有动态），不发送消息。" % len(signals))
             return 0
 
-    new_signals = [signal for signal in signals if signal.key not in seen]
+    new_signals = [signal for signal in signals if not _seen_signal(signal, seen)]
     if force:
         new_signals = signals[:2]
     if not new_signals:

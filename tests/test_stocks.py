@@ -293,20 +293,23 @@ class TestCard(unittest.TestCase):
         trends["Anthropic"] = s.weekly_summary([])
         return s.build_items(trends)
 
-    def test_trend_line_md_colors_up_and_down(self):
+    def test_trend_lines_color_up_and_down(self):
         items = self.make_items()
         anthropic = next(it for it in items if it["name"] == "Anthropic")
-        self.assertEqual(s.trend_line_md(anthropic), "")
+        self.assertEqual(s.stats_line_md(anthropic), "")
+        self.assertEqual(s.weeks_line_md(anthropic), "")
         google = next(it for it in items if it["name"] == "谷歌")
-        md = s.trend_line_md(google)
-        self.assertIn("<font color='green'>本周转跌</font>", md)
-        self.assertIn("<font color='red'>+2.0%</font>", md)
-        self.assertIn("<font color='green'>-3.0%</font>", md)
-        self.assertIn("<font color='grey'>近 4 周</font>", md)
-        self.assertIn("<font color='green'>5 跌</font>", md)
+        stats = s.stats_line_md(google)
+        weeks = s.weeks_line_md(google)
+        self.assertIn("<font color='green'>本周转跌</font>", stats)
+        self.assertIn("<font color='green'>5 跌</font>", stats)
+        self.assertIn("5 个交易日", stats)
+        self.assertIn("<font color='red'>+2.0%</font>", weeks)
+        self.assertIn("<font color='green'>-3.0%</font>", weeks)
+        self.assertIn("<font color='grey'>近 4 周</font>", weeks)
         zipu = next(it for it in items if it["name"] == "智谱")
-        self.assertIn("<font color='red'>连涨 2 周</font>", s.trend_line_md(zipu))
-        self.assertIn("<font color='red'>5 涨</font>", s.trend_line_md(zipu))
+        self.assertIn("<font color='red'>连涨 2 周</font>", s.stats_line_md(zipu))
+        self.assertIn("<font color='red'>5 涨</font>", s.stats_line_md(zipu))
         self.assertEqual(s.pct_span(0.0), "<font color='grey'>0.0%</font>")
         self.assertEqual(s.trend_color("连涨 3 周"), "red")
         self.assertEqual(s.trend_color("本周持平"), "grey")
@@ -318,11 +321,13 @@ class TestCard(unittest.TestCase):
             "reasons": [{"name": "智谱", "text": "发布 GLM-5.4。"}],
         }
         card = s.build_card(items, analysis, NOW, START, END)
-        self.assertEqual(card["header"]["title"]["content"], "大模型厂商股价周报 · 12-26 周六")
-        self.assertEqual(card["header"]["subtitle"]["content"], "统计区间 12-21 ~ 12-25 · 5 家")
+        self.assertEqual(card["header"]["title"]["content"], "股价周报 · 12-26 周六")
+        self.assertNotIn("subtitle", card["header"])
         self.assertEqual(card["header"]["template"], "blue")
         elements = card["body"]["elements"]
-        self.assertEqual(len(elements), 4)
+        blocks = [el for el in elements if el.get("tag") == "interactive_container"]
+        self.assertEqual(len(blocks), 6)
+        self.assertEqual(len(elements), 11)
         dumped = json.dumps(card, ensure_ascii=False)
         for text in ("本周概览", "美股", "港股", "Anthropic", "谷歌", "SpaceXAI", "SPCX", "智谱", "02513.HK",
                      "MiniMax", "连涨 2 周", "近 4 周", "本周转跌", "暂无数据", "原因分析", "发布 GLM-5.4"):
@@ -339,6 +344,27 @@ class TestCard(unittest.TestCase):
         self.assertNotIn("HK$", dumped)  # 不推股价, 只推趋势
         self.assertNotIn("¥", dumped)
 
+    def test_card_layout_is_scannable(self):
+        items = self.make_items()
+        analysis = {"summary": "整体走强", "reasons": [{"name": "智谱", "text": "发布 GLM-5.4。"}]}
+        elements = s.build_card(items, analysis, NOW, START, END)["body"]["elements"]
+        overview = elements[0]
+        self.assertEqual(overview["tag"], "interactive_container")
+        self.assertEqual(overview["background_style"], "grey-50")
+        self.assertEqual(len(overview["elements"]), 2)
+        blocks = [el for el in elements if el.get("tag") == "interactive_container" and el.get("has_border")]
+        self.assertEqual(len(blocks), 5)
+        header = blocks[1]["elements"][0]
+        self.assertEqual(header["tag"], "column_set")
+        self.assertIn("GOOGL", header["columns"][0]["elements"][0]["content"])
+        self.assertEqual(header["columns"][1]["elements"][0]["text_align"], "right")
+        lines = [el["content"] for el in blocks[1]["elements"] if el.get("tag") == "markdown"]
+        self.assertTrue(any("个交易日" in line for line in lines))
+        self.assertTrue(any("近 4 周" in line for line in lines))
+        reason_blocks = [el for el in elements if el.get("tag") == "markdown" and "发布 GLM-5.4" in el.get("content", "")]
+        self.assertEqual(len(reason_blocks), 1)
+        self.assertTrue(reason_blocks[0]["content"].startswith("**智谱**"))
+
     def test_card_without_analysis_shows_fallback_note(self):
         items = self.make_items()
         card = s.build_card(items, {"summary": "", "reasons": []}, NOW, START, END)
@@ -350,10 +376,11 @@ class TestCard(unittest.TestCase):
         items = self.make_items()
         analysis = {"summary": "整体走强", "reasons": [{"name": "智谱", "text": "发布 GLM-5.4"}]}
         text = s.plain_text(items, analysis, NOW, START, END)
-        for part in ("大模型厂商股价周报 · 12-26 周六", "统计区间 12-21 ~ 12-25", "整体走强",
+        for part in ("股价周报 · 12-26 周六", "整体走强",
                      "Anthropic (ANT)  暂无数据", "智谱 (02513.HK)  ▲ +3.00%", "连涨 2 周", "原因分析",
                      "• 智谱: 发布 GLM-5.4"):
             self.assertIn(part, text)
+        self.assertNotIn("统计区间", text)
         self.assertNotIn("HK$", text)
         self.assertNotIn("仅供参考", text)
         self.assertNotIn("未上市", text)
@@ -370,7 +397,7 @@ class TestRun(unittest.TestCase):
         self.assertEqual(calls["analyze"], [(START, END)])
         text = out.getvalue()
         self.assertIn("[dry-run]", text)
-        self.assertIn("大模型厂商股价周报 · 12-26 周六", text)
+        self.assertIn("股价周报 · 12-26 周六", text)
         self.assertIn("Anthropic (ANT)", text)
         self.assertIn("原因分析", text)
 
@@ -381,7 +408,7 @@ class TestRun(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(len(sent), 1)
         card, fallback = sent[0]
-        self.assertEqual(card["header"]["title"]["content"], "大模型厂商股价周报 · 12-26 周六")
+        self.assertEqual(card["header"]["title"]["content"], "股价周报 · 12-26 周六")
         self.assertIn("智谱", fallback)
         self.assertIn("已推送大模型厂商股价周报：5 家，原因分析 1 条", out.getvalue())
 
