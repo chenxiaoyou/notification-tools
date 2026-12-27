@@ -12,7 +12,7 @@ MORNING = datetime.datetime(2026, 12, 20, 8, 0, tzinfo=r.BEIJING)
 NOON = datetime.datetime(2026, 12, 20, 12, 0, tzinfo=r.BEIJING)
 NIGHT = datetime.datetime(2026, 12, 20, 23, 0, tzinfo=r.BEIJING)
 MORNING_AGENT = next(s for s in r.DAY_SLOTS if s.start == (8, 0))
-LUNCH = next(s for s in r.DAY_SLOTS if s.name == "午餐午休")
+LUNCH = next(s for s in r.DAY_SLOTS if s.name == "午餐午休锻炼")
 
 
 def card_texts(card):
@@ -109,7 +109,7 @@ class TestStartCard(unittest.TestCase):
 
     def test_slot_at_returns_block_covering_now(self):
         self.assertEqual(r.slot_at(at(8, 0)).name, "Agent")
-        self.assertEqual(r.slot_at(at(12, 30)).name, "午餐午休")
+        self.assertEqual(r.slot_at(at(12, 30)).name, "午餐午休锻炼")
         self.assertEqual(r.slot_at(at(17, 0)).name, "Agent")
         self.assertEqual(r.slot_at(at(17, 29)).name, "Agent")
         self.assertEqual(r.slot_at(at(17, 30)).name, "晚餐晚休")
@@ -118,10 +118,13 @@ class TestStartCard(unittest.TestCase):
         self.assertEqual(r.slot_at(at(19, 0)).name, "专业课")
         self.assertEqual(r.slot_at(at(20, 0)).name, "专业课")
         self.assertEqual(r.slot_at(at(0, 30)).name, "💤")
-        self.assertIsNone(r.slot_at(at(7, 0)))
-        self.assertIsNone(r.slot_at(at(7, 15)))
-        self.assertEqual(r.slot_at(at(7, 30)).name, "跑步 2km")
-        self.assertEqual(r.slot_at(at(7, 59)).name, "跑步 2km")
+        self.assertEqual(r.slot_at(at(7, 49)).name, "💤")
+        self.assertEqual(r.slot_at(at(7, 50)).name, "起床洗漱")
+        self.assertEqual(r.slot_at(at(7, 59)).name, "起床洗漱")
+
+    def test_slots_cover_whole_day(self):
+        for minute in range(24 * 60):
+            self.assertIsNotNone(r.slot_at(at(minute // 60, minute % 60)), minute)
 
     def test_reminder_inside_study_block_states_period(self):
         card, fallback, subtitle = r.build_start(at(20), 0)
@@ -129,22 +132,14 @@ class TestStartCard(unittest.TestCase):
         self.assertIn("本次时段：19:00–24:00 专业课", card_texts(card))
         self.assertIn("本次时段：19:00–24:00 专业课", fallback)
 
-    def test_generic_reminder_in_gap_states_focus_period(self):
-        card, fallback, subtitle = r.build_start(at(7, 0), 0)
-        self.assertEqual(subtitle, "2026-12-20 周日 · 7:00–7:25")
-        self.assertIn(card["header"]["title"]["content"], r.GENERIC_SLOT.titles)
-        self.assertEqual(card["header"]["subtitle"]["content"], subtitle)
-        self.assertIn("本次时段：7:00–7:25 专注 25 分钟", card_texts(card))
-        self.assertIn("本次时段：7:00–7:25 专注 25 分钟", fallback)
-
-    def test_run_slot_card_states_period_and_2km(self):
-        slot = next(s for s in r.DAY_SLOTS if s.name == "跑步 2km")
-        card, fallback, subtitle = r.build_start(at(7, 30), 0)
-        self.assertEqual(subtitle, "2026-12-20 周日 · 7:30–8:00")
+    def test_wake_slot_card_states_period(self):
+        slot = next(s for s in r.DAY_SLOTS if s.name == "起床洗漱")
+        card, fallback, subtitle = r.build_start(at(7, 50), 0)
+        self.assertEqual(subtitle, "2026-12-20 周日 · 7:50–8:00")
         self.assertIn(card["header"]["title"]["content"], slot.titles)
         self.assertEqual(card["header"]["subtitle"]["content"], subtitle)
-        self.assertIn("本次时段：7:30–8:00 跑步 2km", card_texts(card))
-        self.assertIn("本次时段：7:30–8:00 跑步 2km", fallback)
+        self.assertIn("本次时段：7:50–8:00 起床洗漱", card_texts(card))
+        self.assertIn("本次时段：7:50–8:00 起床洗漱", fallback)
         self.assertTrue(any(tip in fallback for tip in slot.tips))
         self.assertIn(card["header"]["template"], slot.templates)
 
@@ -277,9 +272,9 @@ class TestRun(unittest.TestCase):
         self.assertIn(record["last_title"], r.SLEEP_SLOT.titles)
         self.assertIn(record["last_tip"], r.SLEEP_SLOT.tips)
 
-    def test_same_mode_within_ten_minutes_is_skipped(self):
-        st = {"reminder": {"last_sent_at": "2026-12-20T07:55:00+08:00", "last_mode": "start"}}
-        with patch.object(r, "now_beijing", return_value=MORNING), \
+    def test_same_slot_within_ten_minutes_is_skipped(self):
+        st = {"reminder": {"last_sent_at": "2026-12-20T08:05:00+08:00", "last_mode": "start"}}
+        with patch.object(r, "now_beijing", return_value=at(8, 10)), \
              patch.object(r.state, "load", return_value=st), \
              patch.object(r.state, "save") as mock_save, \
              patch.object(r.feishu, "send_card") as mock_send:
@@ -287,6 +282,18 @@ class TestRun(unittest.TestCase):
         self.assertEqual(rc, 0)
         mock_send.assert_not_called()
         mock_save.assert_not_called()
+
+    def test_next_slot_within_ten_minutes_still_sends(self):
+        # 7:50 起床卡与 8:00 开工卡正好隔 10 分钟，两次 cron 启动耗时略有抖动时不能被去重吞掉
+        st = {"reminder": {"last_sent_at": "2026-12-20T07:50:19+08:00", "last_mode": "start"}}
+        with patch.object(r, "now_beijing", return_value=at(8, 0) + datetime.timedelta(seconds=18)), \
+             patch.object(r.state, "load", return_value=st), \
+             patch.object(r.state, "save") as mock_save, \
+             patch.object(r.feishu, "send_card") as mock_send:
+            rc = r._run(dry_run=False, force=False, mode="start")
+        self.assertEqual(rc, 0)
+        mock_send.assert_called_once()
+        mock_save.assert_called_once()
 
     def test_other_mode_within_ten_minutes_still_sends(self):
         st = {"reminder": {"last_sent_at": "2026-12-20T22:55:00+08:00", "last_mode": "start"}}

@@ -27,138 +27,157 @@ class Slot:
         return "%d:%02d–%d:%02d" % (self.start + self.end)
 
 
-# 随机打气语：给每个时段添一点趣味和劲头，尽量不连续重复。
-FOCUS_LINES = (
-    "💪 先动起来，状态会跟上。",
-    "🎯 完成比完美重要，先开个头。",
-    "⏱️ 专注一小会儿，胜过焦虑一整天。",
-    "🌱 慢一点没关系，别停下来就好。",
-    "🍀 今天也要把时间花在刀刃上。",
-    "🔥 稳住节奏，一件一件来。",
-    "😎 你现在做的，都是在给未来的自己铺路。",
-    "🎉 每完成一件小事，都值得给自己鼓个掌。",
+# 各时段的打气语：俏皮一点，给每个时段添点劲头；尽量不连续重复。
+WAKE_LINES = (
+    "🔥 赖床一分钟，上午少十分钟。",
+    "⛔ 再躺 5 分钟就是躺 5 小时，现在起。",
+    "🫡 被子是今天第一个 boss，掀了它。",
+    "☀️ 别跟被子谈判，你赢不了，直接起。",
+    "💪 起床是今天第一仗，先赢了它。",
+    "🛏️ 被子说“再睡会儿”，它在骗你。",
+    "🚀 今天的你，从掀被子开始加速。",
+    "👀 手机先别碰，先把自己叫醒。",
 )
-REST_LINES = (
+MORNING_LINES = (
+    "💼 你出思路，Agent 出力气，谁也别闲着。",
+    "⚡ 布置任务 2 分钟，Agent 干活 2 小时。",
+    "🧠 你动脑，它动手，这分工没谁了。",
+    "🎯 完成比完美重要，先让 Agent 跑个初版。",
+    "🌱 早上脑子最清醒，最难的那件事先丢给它。",
+    "😎 指令写得越清楚，Agent 跑得越欢。",
+    "☕ 一口咖啡一个任务，上午就这么香。",
+    "💪 先干 25 分钟再说，状态会自己追上来。",
+)
+LUNCH_LINES = (
     "🍽️ 干饭不积极，思想有问题，先去吃好。",
     "😋 天大地大，吃饭最大。",
-    "🛋️ 会休息的人，才会工作。",
-    "🔋 先给自己充个电，回来继续发光。",
-    "🚶 离开屏幕走两步，灵感可能就在路上。",
-    "😌 歇一会儿不是偷懒，是为了跑得更远。",
-    "🥳 辛苦啦，这顿饭请吃得理直气壮一点。",
+    "🧘 人是铁，饭是钢，午觉是充电宝。",
+    "🏃 吃完走两步，下午不迷糊。",
+    "😴 午睡 20 分钟，下午电量满格。",
+    "🥳 这顿饭请吃得理直气壮。",
+    "😋 吃饱的人，下午运气都不会太差。",
+)
+AFTERNOON_LINES = (
+    "🔋 午觉充好电了？该你上场，Agent 已待命。",
+    "🚀 下午 4 个半小时，够 Agent 再跑好几轮。",
+    "😎 你负责拍板，Agent 负责跑腿。",
+    "🔍 先验收上午的活，顺手再派一单。",
+    "🎯 下午别贪多，啃下最要紧的一件就算赢。",
+    "💪 困意是纸老虎，干起来就破了。",
+    "🧠 下午的你 + 一个 Agent，就是一个团队。",
+    "🔥 Agent 都不喊累，你先别急着犯困。",
+)
+DINNER_LINES = (
+    "🍜 晚饭吃好，晚上脑袋才转得快。",
+    "🚶 饭后走两步，灵感自己来敲门。",
+    "🌆 给 Agent 放个假，也给自己放个假。",
+    "🔋 短暂离线，是为了晚上满格在线。",
+    "😋 辛苦一下午了，这顿晚饭是应得的。",
+    "🛋️ 会休息的人，才会干活。",
+    "🍽️ 碗筷一响，烦恼投降。",
+)
+STUDY_LINES = (
+    "🧠 知识点不会自己跑进脑子，得你主动去拿。",
+    "📚 书读百遍，其义自见；先读第一遍。",
+    "✍️ 看懂了不算会，能写出来才算。",
+    "💪 专业课是硬仗，但你是能打赢的那种人。",
+    "🎯 学一个，会一个，今晚不贪多。",
+    "⏱️ 专注 25 分钟，胜过摸鱼 2 小时。",
+    "😎 今晚多学一点，明天少慌一点。",
+    "🔥 别人在刷手机，你在刷书，差距就是这么来的。",
 )
 SLEEP_LINES = (
     "🌙 今天没做完的，留给明天的自己；现在先把自己关机充电。",
     "😴 熬夜不会让任务变少，只会让明天的自己更困。",
     "🛏️ 早睡是明天高效的第一行代码。",
     "💤 别卷了，梦里什么都有，明天再战。",
-    "⭐ 今天辛苦了，好好睡一觉，明天继续闪闪发光。",
     "🤖 Agent 都下班了，你也该休息了。",
-)
-RUN_LINES = (
-    "🏃 先迈出门，剩下的交给双腿。",
-    "💨 跑起来，风会替你醒神。",
-    "🔥 2km 不算远，一步一步就到了。",
-    "🌅 早起跑一跑，一整天都清醒。",
-    "👟 系好鞋带，出发就赢了一半。",
-    "🥇 跑完这 2km，今天没有过不去的坎。",
+    "🔋 睡觉不是掉线，是在充电。",
+    "🌙 晚安，明天的你会感谢现在关灯的你。",
 )
 
-# 每天的时间块。cron 在各块开始时刻运行 `remind start`；0:00–7:00 睡觉由 0:00 的收尾卡片提醒。
+# 每天的时间块。cron 在各块开始时刻运行 `remind start`；0:00–7:50 睡觉由 0:00 的收尾卡片提醒。
 # 标题、提示语、打气语和配色都是随机选的 (文案尽量避开上一次)，语录避开最近 28 条，让每天同一时段有点新鲜感。
 DAY_SLOTS = (
     Slot(
-        start=(7, 30), end=(8, 0), name="跑步 2km",
-        titles=("🏃 跑步时间到", "🏃 出门跑 2km", "👟 2km，出发", "🏃 晨跑 2km 开跑"),
+        start=(7, 50), end=(8, 0), name="起床洗漱",
+        titles=("⏰ 7:50！和被子说拜拜", "🛏️ 被子再粘人，也该起了", "☀️ 起床啦，今天的你已上线", "🫡 7:50 起身洗漱，8:00 开工"),
         tips=(
-            "🏃 换好鞋出门，先慢跑热身，今天目标 2km，8:00 回来接着 Agent。",
-            "🏃 别纠结配速，先跑起来，2km 跑完回来洗个澡，8:00 开工。",
-            "🏃 7:30–8:00 跑完 2km，跑完记得拉伸，8:00 精神满满进 Agent。",
+            "⏰ 7:50–8:00 起床洗漱，不碰手机、不在床边多留；8:00 准时坐到桌前，Agent 已就位。",
+            "🪥 现在就掀被子、开灯、洗脸刷牙，一气呵成；8:00 没坐到桌前，就算让 Agent 等你上班。",
+            "🌅 先把灯打开，身体就醒了；10 分钟洗漱完，8:00 坐下开工，一分钟都别欠。",
         ),
         templates=("green", "turquoise"),
-        lines=RUN_LINES,
+        lines=WAKE_LINES,
     ),
     Slot(
         start=(8, 0), end=(12, 0), name="Agent", quote=True,
-        titles=("🤖 Agent 时间到", "🤖 上午场，让 Agent 动起来", "☕ 上午 Agent 开工", "🤖 给 Agent 派活了"),
+        titles=("🤖 上午 Agent 开工，派活啦", "☕ 老板上线，Agent 待命", "🚀 开工！让 Agent 先跑起来", "🫡 上午场，你指挥 Agent 干活"),
         tips=(
-            "☕ 先列清楚今天要交给 Agent 的任务，拆小一点，剩下的交给它跑。",
-            "📝 给 Agent 派活前，先花两分钟把目标和验收标准写清楚。",
-            "🚀 挑一件最值得自动化的事，让 Agent 先跑起来。",
+            "☕ 先给自己倒杯水，再给 Agent 派今天的第一个活，拆小一点，它跑得才欢。",
+            "📝 开工先想清楚：要 Agent 做什么、做到什么算完成；写明白，它才不摸鱼。",
+            "🚀 挑一件最烦最重复的活丢给 Agent，你负责当老板，它负责打工。",
         ),
         templates=("orange", "yellow"),
-        lines=FOCUS_LINES,
+        lines=MORNING_LINES,
     ),
     Slot(
-        start=(12, 0), end=(13, 0), name="午餐午休",
-        titles=("🍱 午餐午休", "🍱 干饭时间到", "😋 先吃饭，再午休", "🥢 午饭 + 充电时间"),
+        start=(12, 0), end=(13, 0), name="午餐午休锻炼",
+        titles=("🍱 干饭时间到，顺便充个电", "😋 12:00，肚子和脑子一起充电", "🏃 先干饭，再动一动，眯一觉", "🍚 午休三连：吃饭、锻炼、充电"),
         tips=(
-            "放下手头的事，先去吃饭、午休一会儿；13:00 回来继续 Agent。",
-            "离开屏幕，好好吃顿饭、眯一会儿，13:00 满电回来。",
-            "先去干饭，再午休一小会儿；13:00 Agent 继续开工。",
+            "🍱 放下手头的活，先去干饭；吃完活动 10 分钟，有时间再眯一觉，13:00 满血回来。",
+            "🏃 别对着屏幕吃饭，好好吃一顿；饭后走两步、伸个懒腰，再睡个午觉，13:00 见。",
+            "😴 干饭、锻炼、午休，一小时三件事按顺序来，13:00 回来继续指挥 Agent。",
         ),
         templates=("green", "turquoise"),
-        lines=REST_LINES,
+        lines=LUNCH_LINES,
     ),
     Slot(
         start=(13, 0), end=(17, 30), name="Agent", quote=True,
-        titles=("🤖 Agent 时间到", "🤖 下午场，继续指挥 Agent", "🚀 下午 Agent 开工", "💻 Agent 下午场"),
+        titles=("🤖 下午场，Agent 继续打工", "😎 午休结束，满血回归", "🚀 下午 Agent 开工，接着派活", "💻 下午场：你拍板，Agent 干活"),
         tips=(
-            "🚀 下午继续推进 Agent 任务，先挑最要紧的一件，你负责拍板和验收。",
-            "🎯 挑一件最要紧的任务丢给 Agent，盯住关键节点就好。",
-            "🔍 先看看上午 Agent 的产出，再安排下午的活。",
+            "🚀 下午第一件事：看看上午 Agent 干得怎么样，验收完再派下一单。",
+            "🎯 午休归来，先把最要紧的一件丢给 Agent，你只盯关键节点。",
+            "☕ 还有点迷糊？先给自己倒杯水，再给 Agent 派个活，它一跑你人就精神了。",
         ),
         templates=("orange", "yellow"),
-        lines=FOCUS_LINES,
+        lines=AFTERNOON_LINES,
     ),
     Slot(
         start=(17, 30), end=(19, 0), name="晚餐晚休",
-        titles=("🍜 晚餐晚休", "🍜 干饭 + 散步时间", "🌆 收工，先吃晚饭", "🥗 晚饭时间到"),
+        titles=("🍜 收工！晚饭时间到", "🌆 放下 Agent，拿起筷子", "🥗 晚饭 + 散步，充电 90 分钟", "🍽️ 17:30，先去干饭"),
         tips=(
-            "先去准备晚餐，吃完散散步、休息一下；19:00 开始专业课。",
-            "收一收今天的 Agent 活，准备晚餐，吃完走走；19:00 专业课见。",
-            "准备晚餐，吃完放松一下；19:00 回来上专业课。",
+            "🍜 17:30 了，让 Agent 也歇会儿；去准备晚饭，吃完走两步，19:00 回来上专业课。",
+            "🌆 把手头的活收个尾，去吃顿好的；饭后散散步放放空，19:00 专业课见。",
+            "🥗 晚饭好好吃，别对着屏幕；吃完走一走，晚上上课脑袋才灵光。",
         ),
         templates=("green", "turquoise"),
-        lines=REST_LINES,
+        lines=DINNER_LINES,
     ),
     Slot(
         start=(19, 0), end=(24, 0), name="专业课", quote=True,
-        titles=("📚 专业课时间到", "📚 今晚，拿下专业课", "✍️ 专业课开工", "🧠 晚上场：专业课"),
+        titles=("📚 专业课时间，知识不会自己跑进来", "🧠 晚上场：和专业课硬碰硬", "✍️ 19:00，翻开书，进入学霸模式", "📖 今晚啃下一个知识点，就算赢"),
         tips=(
-            "✍️ 把手机放远一点，先专注 25 分钟，状态会自己跟上来。",
-            "📖 先翻开专业课资料，学 25 分钟再说。",
-            "🧠 今晚啃下一个知识点，就算赢。",
+            "✍️ 把手机扔远一点，翻开书先学 25 分钟，状态会自己追上来。",
+            "📖 别想着一口气学完，先啃一个小节，啃下来再啃下一个。",
+            "🧠 今晚目标：拿下 1 个知识点，能给自己讲明白的那种。",
         ),
         templates=("orange", "yellow"),
-        lines=FOCUS_LINES,
+        lines=STUDY_LINES,
     ),
 )
 SLEEP_SLOT = Slot(
-    start=(0, 0), end=(7, 0), name="💤",
-    titles=("💤 该睡觉了 · 今日收尾", "🌙 收工睡觉，明天再战", "🛏️ 关灯，今天到此为止", "😴 睡前收个尾，然后好梦"),
+    start=(0, 0), end=(7, 50), name="💤",
+    titles=("💤 该睡觉了 · 今日收尾", "🌙 收工！剩下的交给明天的自己", "😴 0:00，关机充电，明天满格", "🛏️ 别卷了，梦里啥都有"),
     tips=(
-        "回顾今天做了什么、哪里卡住，再写下明天要做什么、从哪开始。写完就睡，晚安。",
-        "花两分钟做完今天的总结和明天的计划，然后关灯睡觉。",
+        "花两分钟写完今天的总结和明天的计划，写完就睡，明天的事明天再说。",
+        "今天的收获、卡住的地方、明天的第一件事，各写一句；写完关灯，晚安。",
         "写下明天最重要的三件事，剩下的交给明天的自己。",
     ),
     templates=("blue", "indigo", "violet"),
     lines=SLEEP_LINES,
 )
 ALL_SLOTS = DAY_SLOTS + (SLEEP_SLOT,)
-# 不在任何固定时间块内（7:00–7:30）时用：发一张通用专注提醒，同样标明专注的时间段。
-GENERIC_MINUTES = 25
-GENERIC_SLOT = Slot(
-    start=(0, 0), end=(0, 0), name="专注 %d 分钟" % GENERIC_MINUTES, quote=True,
-    titles=("🎯 专注时间到", "🎯 先干 25 分钟", "✨ 来，开个头"),
-    tips=(
-        "先坐下专注 25 分钟，状态会自己跟上来。",
-        "别想太多，先做 25 分钟。",
-        "挑最小的一步，现在就开始。",
-    ),
-    templates=("orange", "wathet"),
-    lines=FOCUS_LINES,
-)
 
 # 内置励志语录，不依赖网络；出处只写有把握的。
 QUOTES = [
@@ -339,7 +358,7 @@ def _minutes(hm: Tuple[int, int]) -> int:
 
 
 def slot_at(now: datetime) -> Optional[Slot]:
-    """找当前时刻所在的时间块（含开始、不含结束）；7:00–7:30 之外都在某个块里。"""
+    """找当前时刻所在的时间块（含开始、不含结束）；各块首尾相接，全天都在某个块里。"""
     current = _minutes((now.hour, now.minute))
     for slot in ALL_SLOTS:
         if _minutes(slot.start) <= current < _minutes(slot.end):
@@ -404,53 +423,25 @@ def build_start(now: datetime, index: Optional[int], flavor: Optional[Flavor] = 
     """时段开始卡片：本次时间块、提示与随机打气语；Agent/专业课另附随机语录。"""
     date_text = _date_text(now)
     slot = slot_at(now)
-    if slot:
-        flavor = flavor or choose_flavor(slot, {})
-        subtitle = "%s · %s" % (date_text, slot.period)
-        slot_line = "本次时段：%s %s" % (slot.period, slot.name)
-        elements = [feishu.md(slot_line)]
-        lines = ["%s（%s）" % (flavor.title, subtitle), slot_line]
-        if slot.quote:
-            quote, author = QUOTES[0 if index is None else index]
-            elements += [
-                feishu.md("**「%s」**" % md_escape(quote)),
-                feishu.md("—— %s" % md_escape(author)),
-                feishu.md(flavor.cheer),
-                feishu.note(flavor.tip),
-            ]
-            lines += ["「%s」" % quote, "—— %s" % author, flavor.cheer, flavor.tip]
-        else:
-            elements += [feishu.md(flavor.tip), feishu.note(flavor.cheer)]
-            lines += [flavor.tip, flavor.cheer]
-        card = feishu.make_card(flavor.title, subtitle, flavor.template, elements)
-        return card, "\n".join(lines), subtitle
-
-    # 落在 7:00–7:30 空档：给一张通用的专注提醒，同样带上本次专注的时间段
-    flavor = flavor or choose_flavor(GENERIC_SLOT, {})
-    quote, author = QUOTES[0 if index is None else index]
-    focus_end = now + timedelta(minutes=GENERIC_MINUTES)
-    period = "%d:%02d–%d:%02d" % (
-        now.hour, now.minute, focus_end.hour, focus_end.minute
-    )
-    slot_line = "本次时段：%s %s" % (period, GENERIC_SLOT.name)
-    subtitle = "%s · %s" % (date_text, period)
-    elements = [
-        feishu.md(slot_line),
-        feishu.md("**「%s」**" % md_escape(quote)),
-        feishu.md("—— %s" % md_escape(author)),
-        feishu.md(flavor.cheer),
-        feishu.note(flavor.tip),
-    ]
+    flavor = flavor or choose_flavor(slot, {})
+    subtitle = "%s · %s" % (date_text, slot.period)
+    slot_line = "本次时段：%s %s" % (slot.period, slot.name)
+    elements = [feishu.md(slot_line)]
+    lines = ["%s（%s）" % (flavor.title, subtitle), slot_line]
+    if slot.quote:
+        quote, author = QUOTES[0 if index is None else index]
+        elements += [
+            feishu.md("**「%s」**" % md_escape(quote)),
+            feishu.md("—— %s" % md_escape(author)),
+            feishu.md(flavor.cheer),
+            feishu.note(flavor.tip),
+        ]
+        lines += ["「%s」" % quote, "—— %s" % author, flavor.cheer, flavor.tip]
+    else:
+        elements += [feishu.md(flavor.tip), feishu.note(flavor.cheer)]
+        lines += [flavor.tip, flavor.cheer]
     card = feishu.make_card(flavor.title, subtitle, flavor.template, elements)
-    fallback = "\n".join([
-        "%s（%s）" % (flavor.title, subtitle),
-        slot_line,
-        "「%s」" % quote,
-        "—— %s" % author,
-        flavor.cheer,
-        flavor.tip,
-    ])
-    return card, fallback, subtitle
+    return card, "\n".join(lines), subtitle
 
 
 def build_end(now: datetime, flavor: Optional[Flavor] = None):
@@ -494,6 +485,9 @@ def _recently_sent(record, now: datetime, mode: str) -> bool:
         return False
     if sent.tzinfo is None:
         sent = sent.replace(tzinfo=BEIJING)
+    # 相邻时段各发各的（7:50 起床洗漱与 8:00 开工只隔 10 分钟）：上一张卡不在同一时段就不算重复
+    if mode == "start" and slot_at(sent).start != slot_at(now).start:
+        return False
     return abs((now - sent).total_seconds()) < 600
 
 
@@ -512,8 +506,7 @@ def _run(dry_run: bool = False, force: bool = False, mode: str = "end") -> int:
     index = None
     quote_recent: Optional[List[int]] = None
     if mode == "start":
-        slot = slot_at(now)
-        target = slot or GENERIC_SLOT
+        target = slot_at(now)
         if target.quote:
             index, quote_recent = pick_quote(record)
         flavor = choose_flavor(target, record)
