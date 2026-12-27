@@ -33,13 +33,13 @@ def _e(name: str, cron: str, args: Tuple[str, ...], summary: str, log: Optional[
 SCHEDULE: Tuple[Entry, ...] = (
     _e("byr", "0 11 * * *", ("byr",), "BYR 十大"),
     _e("aihot", "0 11 * * *", ("aihot",), "AIHOT 热点榜前 5"),
-    _e("stocks", "0 10 * * 6", ("stocks",), "大模型厂商股价周报"),
+    _e("stocks", "0 11 * * 6", ("stocks",), "大模型厂商股价周报"),
     _e("zcode", "0 19 * * 5", ("zcode",), "智谱鸡蛋（每周五）"),
     _e("codex", "0 10,18 * * *", ("codex",), "Codex 重置监控"),
-    _e("remind-morning", "30 7 * * *", ("remind", "start"), "7:30 跑步提醒", "remind"),
+    _e("remind-morning", "50 7 * * *", ("remind", "start"), "7:50 起床洗漱提醒", "remind"),
     _e("remind-day", "0 8,12,13,19 * * *", ("remind", "start"), "时段开始提醒", "remind"),
     _e("remind-dinner", "30 17 * * *", ("remind", "start"), "17:30 晚餐晚休提醒", "remind"),
-    _e("groupdigest", "0 12 * * *", ("groupdigest",), "coding plan 日报"),
+    _e("groupdigest", "0 11 * * *", ("groupdigest",), "coding plan 日报"),
     _e("grouphealth", "30 9,21 * * *", ("grouphealth",), "日报健康检查（每天两次）"),
     _e("remind-end", "0 0 * * *", ("remind",), "今日收尾与睡觉提醒", "remind"),
     _e("laundry", "0 21 * * 1,3,5,7", ("laundry",), "洗衣服提醒（每周一、三、五、日 21:00）"),
@@ -104,19 +104,55 @@ def cron_to_calendar(expr: str) -> List[Dict[str, int]]:
     return intervals
 
 
+CRONTAB_HEADER = (
+    "# notification-tools 定时任务（由 ./run.sh schedule --print crontab 生成）",
+    "# 统一延迟到整点后第 19 秒，避开飞书 11232 限流；输出写入 logs/<任务>.log。",
+    "# 如果 lark-cli 在 cron 下报 keychain not initialized：",
+    "#   方式 A（推荐）：在交互式终端执行 lark-cli config keychain-downgrade；",
+    "#   方式 B：改用 ./run.sh schedule --install-launchd --remove-cron。",
+)
+
+
 def render_crontab(root: Optional[Path] = None) -> str:
     root = Path(root or PROJECT_ROOT)
-    lines = [
-        "# notification-tools 定时任务（由 ./run.sh schedule --print crontab 生成）",
-        "# 统一延迟到整点后第 19 秒，避开飞书 11232 限流；输出写入 logs/<任务>.log。",
-        "# 如果 lark-cli 在 cron 下报 keychain not initialized：",
-        "#   方式 A（推荐）：在交互式终端执行 lark-cli config keychain-downgrade；",
-        "#   方式 B：改用 ./run.sh schedule --install-launchd --remove-cron。",
-    ]
+    lines = list(CRONTAB_HEADER)
     for entry in SCHEDULE:
         lines.append("# %s" % entry.summary)
         lines.append("%s %s/run.sh --cron %s" % (entry.cron, root, " ".join(entry.args)))
     return "\n".join(lines) + "\n"
+
+
+def _without_generated(lines: List[str], marker: str) -> List[str]:
+    """去掉本工具生成的任务块，保留用户自己的内容。
+
+    带 run.sh 路径的任务行一律删除；生成的块里注释行不带路径，只按路径过滤会把它们留下，
+    多次安装后旧注释越积越多，所以从固定表头起到第一个非注释行为止的注释也一并删除。
+    """
+    kept: List[str] = []
+    in_block = False
+    seen_job = False
+    for index, line in enumerate(lines):
+        if marker in line:
+            if in_block:
+                seen_job = True
+            continue
+        if not in_block and line == CRONTAB_HEADER[0]:
+            in_block, seen_job = True, False
+        if in_block:
+            if line.startswith("#"):
+                # 现行块里每条任务注释后面紧跟任务行；见过任务行后不再跟任务行的注释是用户自己写的，保留
+                if not seen_job or (index + 1 < len(lines) and marker in lines[index + 1]):
+                    continue
+                in_block = False
+            else:
+                in_block = False
+                # 块后面紧跟的空行是上次安装时插的分隔行，一起去掉
+                if not line.strip():
+                    continue
+        kept.append(line)
+    while kept and not kept[-1].strip():
+        kept.pop()
+    return kept
 
 
 def launchd_label(entry: Entry) -> str:
@@ -187,7 +223,7 @@ def install_cron(root: Optional[Path] = None, dry_run: bool = False) -> int:
     root = Path(root or PROJECT_ROOT)
     marker = str(root / "run.sh")
     current = _crontab_lines()
-    kept = [line for line in current if marker not in line]
+    kept = _without_generated(current, marker)
     block = render_crontab(root).splitlines()
     new_lines = kept + ([""] if kept else []) + block
     if dry_run:
@@ -207,8 +243,8 @@ def install_launchd(root: Optional[Path] = None, dry_run: bool = False,
     if remove_cron:
         marker = str(root / "run.sh")
         current = _crontab_lines()
-        kept = [line for line in current if marker not in line]
-        removed = len(current) - len(kept)
+        kept = _without_generated(current, marker)
+        removed = sum(1 for line in current if marker in line)
         if dry_run:
             print("[dry-run] 将从 crontab 移除 %d 条旧的 run.sh 任务" % removed)
         else:

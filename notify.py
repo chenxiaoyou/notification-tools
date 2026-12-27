@@ -72,7 +72,7 @@ TASK_SPECS: Dict[str, Dict[str, Any]] = {
         "call": lambda args, dry: aihot_task.run(dry_run=dry),
     },
     "stocks": {
-        "help": "推送大模型厂商股价周报（每周六 10:00 定时）",
+        "help": "推送大模型厂商股价周报（每周六 11:00 定时）",
         "call": lambda args, dry: stocks_task.run(dry_run=dry),
     },
     "zcode": {

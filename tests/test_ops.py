@@ -179,6 +179,36 @@ class TestSchedule(unittest.TestCase):
         self.assertFalse(any(line.startswith("0 1 * * * %s/run.sh" % root) for line in written["lines"]))
         self.assertTrue(list((root / "logs").glob("crontab.backup.*")))
 
+    def test_install_cron_drops_stale_generated_blocks(self):
+        root = Path(tempfile.mkdtemp())
+        # 旧安装残留：表头 + 已下线任务的注释（任务行早已被按路径清掉）
+        stale = list(schedule.CRONTAB_HEADER) + ["# 7:30 跑步提醒", ""]
+        current = (["# 我自己的注释", ""] + stale + stale
+                   + schedule.render_crontab(root).splitlines()
+                   + ["0 3 * * * /other/job"])
+        written = {}
+        with patch.object(schedule, "_crontab_lines", return_value=current), \
+             patch.object(schedule, "_write_crontab", side_effect=lambda lines: written.setdefault("lines", lines)), \
+             contextlib.redirect_stdout(io.StringIO()):
+            rc = schedule.install_cron(root=root)
+        self.assertEqual(rc, 0)
+        block = schedule.render_crontab(root).splitlines()
+        self.assertEqual(written["lines"], ["# 我自己的注释", "", "0 3 * * * /other/job", ""] + block)
+        self.assertEqual(written["lines"].count(schedule.CRONTAB_HEADER[0]), 1)
+
+    def test_install_cron_keeps_user_comment_right_after_generated_block(self):
+        root = Path(tempfile.mkdtemp())
+        current = (schedule.render_crontab(root).splitlines()
+                   + ["# 我的备份", "0 2 * * * /Users/me/backup.sh"])
+        written = {}
+        with patch.object(schedule, "_crontab_lines", return_value=current), \
+             patch.object(schedule, "_write_crontab", side_effect=lambda lines: written.setdefault("lines", lines)), \
+             contextlib.redirect_stdout(io.StringIO()):
+            rc = schedule.install_cron(root=root)
+        self.assertEqual(rc, 0)
+        block = schedule.render_crontab(root).splitlines()
+        self.assertEqual(written["lines"], ["# 我的备份", "0 2 * * * /Users/me/backup.sh", ""] + block)
+
     def test_install_launchd_restores_cron_when_bootstrap_fails(self):
         root = Path(tempfile.mkdtemp())
         (root / "logs").mkdir()

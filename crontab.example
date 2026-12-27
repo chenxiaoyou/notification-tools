@@ -8,19 +8,19 @@
 # AIHOT 热点榜前 5
 0 11 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron aihot
 # 大模型厂商股价周报
-0 10 * * 6 /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron stocks
+0 11 * * 6 /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron stocks
 # 智谱鸡蛋（每周五）
 0 19 * * 5 /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron zcode
 # Codex 重置监控
 0 10,18 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron codex
-# 7:30 跑步提醒
-30 7 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron remind start
+# 7:50 起床洗漱提醒
+50 7 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron remind start
 # 时段开始提醒
 0 8,12,13,19 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron remind start
 # 17:30 晚餐晚休提醒
 30 17 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron remind start
 # coding plan 日报
-0 12 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron groupdigest
+0 11 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron groupdigest
 # 日报健康检查（每天两次）
 30 9,21 * * * /Users/chenxiaoyou/pygo/notification-tools/run.sh --cron grouphealth
 # 今日收尾与睡觉提醒
